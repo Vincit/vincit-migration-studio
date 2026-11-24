@@ -33,6 +33,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M22 ✅ | Propose mapping with confidence | 041 | Mapping per target tab with green/yellow/red/N/A from evidence. Coverage and gaps listed. |
 | M23 ✅ | Review round trip | 042 | Same mapping editable in the visual mapper, the mapping table and Excel/JSON (download, edit, re-upload; a file edited in OneDrive reloads). |
 | M24 ✅ | Learning memory | 043 | Approved mappings written as node/edge files in two layers (customer, general). A second entity gets suggestions from them; no customer values in the general layer. |
+| M25 ✅ | Styled Excel sheets | 044 | The mapping sheet and table list download styled like the SAP template (title band, yellow input columns, coloured confidence, frozen header) and upload back unchanged. |
 
 ## Decisions already made
 

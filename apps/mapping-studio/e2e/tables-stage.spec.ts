@@ -96,3 +96,24 @@ test.describe('Import structures (M21)', () => {
     await expect(page.getByTestId('check-CEPC')).toHaveText('Verified (3)');
   });
 });
+
+test.describe('Styled table list (M25)', () => {
+  test('the downloaded table list uploads back with the same tables', async ({ page }, testInfo) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('tables-file-input').setInputFiles(LIST);
+    await expect(page.getByTestId('tables-list')).toContainText('CEPC_BUKRS');
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('tables-download-xlsx').click();
+    const saved = testInfo.outputPath('ECC_Extract_Table_List.xlsx');
+    await (await download).saveAs(saved);
+
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByTestId('tables-list')).toHaveCount(0);
+    await page.getByTestId('tables-file-input').setInputFiles(saved);
+    await expect(page.getByTestId('tables-list')).toContainText('CEPC_BUKRS');
+    await expect(page.getByTestId('stage-tables-summary')).toContainText('2 tables proposed');
+  });
+});

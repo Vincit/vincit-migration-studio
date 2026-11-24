@@ -7,18 +7,12 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
-import { toXlsx, type XlsxSheet } from '@mms/file-export';
 import {
-  MAPPING_SHEET_COLUMNS,
-  MAPPING_SHEET_HELP,
-  TABLE_PLAN_COLUMNS,
   buildGraph,
   buildProposeRequest,
-  mappingSheetRows,
   memoryEvidence,
   proposalFromMemory,
   proposalCounts,
-  tablePlanToRows,
   proposalFromClaude,
   scoreProposal,
   type Band,
@@ -31,6 +25,7 @@ import { useStudio } from '../context';
 import { useMemory } from '../memory';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
 import { readMappingSheetFile } from '../lib/files';
+import { mappingSheetWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
 const useStyles = makeStyles({
@@ -168,21 +163,7 @@ export function ProposalPanel() {
   };
 
   const downloadSheet = () => {
-    const header = [...MAPPING_SHEET_COLUMNS];
-    const rows = mappingSheetRows(state.project, proposal, scored).map((r) => header.map((h) => String(r[h] ?? '')));
-    const sheets: XlsxSheet[] = [
-      { name: 'Mapping', header, rows },
-      { name: 'Read me', header: ['How to use'], rows: MAPPING_SHEET_HELP.map((t) => [t]) },
-    ];
-    if (state.tablePlan) {
-      const h = [...TABLE_PLAN_COLUMNS];
-      sheets.push({
-        name: 'Source tables',
-        header: h,
-        rows: tablePlanToRows(state.tablePlan).map((r) => h.map((c) => String(r[c] ?? ''))),
-      });
-    }
-    const out = toXlsx(sheets);
+    const out = mappingSheetWorkbook(state.project, proposal, scored, state.tablePlan);
     if (out.ok) downloadFile('Mapping_Sheet.xlsx', out.value.bytes, MIME['xlsx']!);
   };
 

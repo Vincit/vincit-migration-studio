@@ -9,13 +9,10 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
-import { toXlsx } from '@mms/file-export';
 import {
-  TABLE_PLAN_COLUMNS,
   buildFindTablesRequest,
   missingTables,
   tablePlanFromClaude,
-  tablePlanToRows,
   verifyTablePlan,
 } from '@mms/studio-model';
 import { useEffect, useState } from 'react';
@@ -29,6 +26,7 @@ import {
   type BridgePreview,
 } from '../lib/bridge';
 import { readTablePlanFile } from '../lib/files';
+import { tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
 const useStyles = makeStyles({
@@ -146,9 +144,7 @@ export function TablesStage() {
 
   const downloadExcel = () => {
     if (!plan) return;
-    const header = [...TABLE_PLAN_COLUMNS];
-    const rows = tablePlanToRows(plan).map((r) => header.map((h) => String(r[h] ?? '')));
-    const out = toXlsx([{ name: 'Table List', header, rows }]);
+    const out = tablePlanWorkbook(plan, target?.name ?? state.project.name);
     if (out.ok) downloadFile('ECC_Extract_Table_List.xlsx', out.value.bytes, MIME['xlsx']!);
   };
   const downloadJson = () =>

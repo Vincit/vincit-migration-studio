@@ -128,3 +128,25 @@ test.describe('Learning memory (M24)', () => {
     await expect(page.getByTestId('band-list-green')).toContainText('Approved');
   });
 });
+
+test.describe('Styled mapping sheet (M25)', () => {
+  test('the downloaded Excel file, styled with a title band, uploads back unchanged', async ({ page }, testInfo) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+    await page.getByTestId('proposal-file-input').setInputFiles(file('proposal.json', PROPOSAL));
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('sheet-download').click();
+    const saved = testInfo.outputPath('Mapping_Sheet.xlsx');
+    await (await download).saveAs(saved);
+
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByTestId('proposal-summary')).toHaveCount(0);
+    await page.getByTestId('proposal-file-input').setInputFiles(saved);
+    await expect(page.getByTestId('proposal-message')).toContainText('Read 4 mapped fields');
+    await expect(page.getByTestId('count-green')).toContainText('2');
+    await expect(page.getByTestId('count-na')).toContainText('1');
+  });
+});

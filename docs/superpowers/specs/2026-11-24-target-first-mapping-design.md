@@ -42,6 +42,10 @@ Anti-goals (failure even if it technically works)
 - Local-first. Only the user's machine runs the bridge. Claude CLI uses the user's own login, no API key in the app.
 - Field lists from model knowledge are not verified. Every proposed source field must be checked against real structure headers (Verified, else "check in SE11").
 
+### Input rule (from the user)
+
+Wherever the flow needs something from the user, the screen offers file upload (browse and drag and drop) right there: target template (xlsx or SpreadsheetML xml), scope notes, ECC structure exports, empty or dump files, corrected mapping Excel/JSON. Inputs are given on screen, not by pointing at folders. Folder pickers (OneDrive workspace) stay as an extra, never the only way. Every step also shows what it expects (format, example) next to the upload.
+
 ## 4. Approaches considered (CLI link)
 
 | | How | Trade-off |

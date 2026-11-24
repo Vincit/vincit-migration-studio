@@ -33,6 +33,7 @@ const goodOutput = {
   tables: [
     {
       table: 'ANLA',
+      category: 'master',
       description: 'Asset master record segment',
       keyFields: ['BUKRS', 'ANLN1', 'ANLN2'],
       fieldsToExtract: ['BUKRS', 'ANLN1', 'ANLN2', 'ANLKL'],
@@ -42,6 +43,7 @@ const goodOutput = {
     },
     {
       table: 'ANLZ',
+      category: 'master',
       description: 'Time-dependent allocations',
       keyFields: ['BUKRS', 'ANLN1', 'ANLN2', 'BDATU'],
       fieldsToExtract: ['BUKRS', 'ANLN1', 'ANLN2', 'BDATU', 'KOSTL'],
@@ -79,6 +81,36 @@ describe('M19 payload (structure only)', () => {
       expect(p.prompt).toContain('"tables"');
       expect(p.prompt).not.toContain('{{');
     }
+  });
+});
+
+describe('M19 table categories', () => {
+  const base = { description: 'd', keyFields: [], fieldsToExtract: [], joinTo: [], sources: [] };
+  const sheets = ['General', 'Account Assignment'];
+  const tables = (extra: object[]) => ({
+    tables: [
+      { ...base, table: 'ANLA', category: 'master', usedBy: ['General', 'Account Assignment'] },
+      ...extra,
+    ],
+  });
+  it('M19-16 config, text and check tables may feed no sheet', async () => {
+    const out = tables([
+      { ...base, table: 'T093', category: 'config', usedBy: [] },
+      { ...base, table: 'CSKS', category: 'check', usedBy: [] },
+    ]);
+    const r = await runJob('find-source-tables', input, { runner: async () => JSON.stringify(out), loadPrompt });
+    expect(sheets.length).toBe(2);
+    expect(r.status).toBe('ok');
+  });
+
+  it('M19-17 a master table that feeds no sheet is flagged, and a missing category is refused', async () => {
+    const bad = tables([{ ...base, table: 'ANLB', category: 'master', usedBy: [] }]);
+    const r = await runJob('find-source-tables', input, { runner: async () => JSON.stringify(bad), loadPrompt, maxRetries: 0 });
+    expect(r.status).toBe('needs-review');
+    if (r.status === 'needs-review') expect(r.issues.join(' ')).toContain('feeds no target sheet');
+    const noCat = { tables: [{ ...base, table: 'ANLA', usedBy: ['General'] }] };
+    const r2 = await runJob('find-source-tables', input, { runner: async () => JSON.stringify(noCat), loadPrompt, maxRetries: 0 });
+    expect(r2.status).toBe('needs-review');
   });
 });
 

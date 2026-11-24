@@ -202,6 +202,8 @@ export function tablePlanFromClaude(output: unknown, at: string): TablePlanReadR
         z.strictObject({
           table: z.string().min(1),
           description: z.string(),
+          category: z.string().optional(),
+          purpose: z.string().optional(),
           keyFields: z.array(z.string()),
           fieldsToExtract: z.array(z.string()),
           selection: z.string().optional(),

@@ -30,15 +30,19 @@ export type FindSourceTablesInput = z.infer<typeof FindSourceTablesInput>;
 
 const Source = z.object({ title: z.string().min(1), url: z.string().min(1) }).strict();
 
+export const TABLE_CATEGORIES = ['master', 'balances', 'transactions', 'config', 'text', 'check'] as const;
+
 const SourceTable = z
   .object({
     table: z.string().min(1),
     description: z.string(),
+    category: z.enum(TABLE_CATEGORIES),
+    purpose: z.string().optional(),
     keyFields: z.array(z.string()),
     fieldsToExtract: z.array(z.string()),
     selection: z.string().optional(),
     joinTo: z.array(z.string()),
-    usedBy: z.array(z.string()).min(1),
+    usedBy: z.array(z.string()),
     sources: z.array(Source),
   })
   .strict();
@@ -135,7 +139,10 @@ export interface JobDefinition<I = unknown, O = unknown> {
   readonly checks: (input: I, output: O) => string[];
 }
 
-/** Every target sheet must be used by at least one proposed table; every `usedBy` must name a real sheet. */
+/**
+ * Every target sheet must be fed by at least one proposed table and every `usedBy` must name a real sheet.
+ * Config, text and check tables support value mapping and existence checks, so they may feed no sheet.
+ */
 export function checkFindSourceTables(
   input: FindSourceTablesInput,
   output: FindSourceTablesOutput,
@@ -147,6 +154,9 @@ export function checkFindSourceTables(
     for (const u of t.usedBy) {
       if (!sheets.has(u)) issues.push(`Table ${t.table} names an unknown target sheet "${u}".`);
       else used.add(u);
+    }
+    if (t.usedBy.length === 0 && ['master', 'balances', 'transactions'].includes(t.category)) {
+      issues.push(`Table ${t.table} is ${t.category} data but feeds no target sheet. Name the sheets it feeds.`);
     }
     for (const k of t.keyFields) {
       if (t.fieldsToExtract.length > 0 && !t.fieldsToExtract.includes(k)) {

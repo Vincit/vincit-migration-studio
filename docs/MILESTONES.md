@@ -34,6 +34,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M23 ✅ | Review round trip | 042 | Same mapping editable in the visual mapper, the mapping table and Excel/JSON (download, edit, re-upload; a file edited in OneDrive reloads). |
 | M24 ✅ | Learning memory | 043 | Approved mappings written as node/edge files in two layers (customer, general). A second entity gets suggestions from them; no customer values in the general layer. |
 | M25 ✅ | Styled Excel sheets | 044 | The mapping sheet and table list download styled like the SAP template (title band, yellow input columns, coloured confidence, frozen header) and upload back unchanged. |
+| M26 ✅ | Mapping sheet in Field List order | 045 | Every target field is one row in Field List order, followed by Table, Field and Comments; Table and Field coloured by confidence; uploads back unchanged. |
 
 ## Decisions already made
 

@@ -4,7 +4,7 @@ import type { Proposal, ProposalItem, ScoredItem } from './proposal.js';
 /**
  * The mapping sheet: a copy of the template's Field List (one row per target field) with Table and Field columns
  * for the source. It is a separate Excel file the user edits and sends back. Names only, never data.
- * "Target Field" and "Sheet Name" are the key on the way back in; the grey columns are for information.
+ * "Sheet Name" and "SAP Field" are the key on the way back in.
  */
 export const MAPPING_SHEET_COLUMNS = [
   'Sheet Name',
@@ -14,21 +14,19 @@ export const MAPPING_SHEET_COLUMNS = [
   'Type',
   'Length',
   'Decimal',
-  'Target Field',
+  'SAP Structure',
+  'SAP Field',
   'Table',
   'Field',
-  'Kind',
-  'Note',
-  'Confidence',
-  'Rationale',
+  'Comments',
 ] as const;
 
 export const MAPPING_SHEET_HELP = [
-  'Mapping sheet. Fill the Table and Field columns for each target field, then upload the file in the app (Map, Proposed mapping).',
+  'Mapping sheet. One row per target field, in the order of the template Field List. Fill Table and Field with the source, then upload the file in the app (Map, Proposed mapping).',
   'Table and Field: the source table and field. For several source fields (for example a name from two fields) list them with commas in the same order: Table "LFA1, LFA1", Field "NAME1, NAME2".',
-  'Kind (optional): direct, combine, constant, lookup or none. Left empty, one source means direct, several mean combine, no source means none.',
-  'Note: anything the consultant should know (for example the rule, or a value mapping needed).',
-  'Do not change Sheet Name or Target Field: they identify the row. Confidence and Rationale are for information and are not read back.',
+  'Colour of Table and Field: green is a strong proposal, yellow needs a look, red is doubtful, grey has no source. Your own entries are plain yellow.',
+  'Comments: the first line says how sure the proposal is and why. Add your own lines below it (for example the rule, or a value mapping needed). Leave a row empty when there is no source.',
+  'Do not change Sheet Name or SAP Field: they identify the row.',
 ];
 
 type Row = Record<string, string | number>;
@@ -38,15 +36,23 @@ const targetName = (f: { displayName: string; technicalName?: string | undefined
 const sourceName = (f: SourceField): string => f.technicalName ?? f.displayName;
 const BAND_LABEL = { green: 'Green', yellow: 'Yellow', red: 'Red', na: 'No source' } as const;
 
+export type Tone = 'green' | 'yellow' | 'red' | 'grey' | '';
+
+export interface SheetLine {
+  row: Row;
+  /** Colour of the Table and Field cells: how sure the proposal is. Empty for the user's own entries. */
+  tone: Tone;
+}
+
 /**
- * One row per target field. A proposal item fills Table, Field, Kind, Confidence and Rationale; where there is none,
- * the current mapping fills Table and Field; otherwise they stay empty for the user.
+ * One line per target field, in the order of the Field List. A proposal item fills Table, Field and Comments; where
+ * there is none, the current mapping fills Table and Field; otherwise they stay empty for the user.
  */
-export function mappingSheetRows(
+export function mappingSheetLines(
   project: Project,
   proposal?: Proposal,
   scored: readonly ScoredItem[] = [],
-): Row[] {
+): SheetLine[] {
   const target = project.targetDefinition;
   if (!target) return [];
   const datasets = new Map<string, SourceDataset>(
@@ -59,7 +65,7 @@ export function mappingSheetRows(
     (proposal?.items ?? []).map((i) => [`${i.sheet}.${i.field}`, i]),
   );
   const bands = new Map<string, ScoredItem>(scored.map((s) => [`${s.item.sheet}.${s.item.field}`, s]));
-  const rows: Row[] = [];
+  const lines: SheetLine[] = [];
   for (const st of target.structures) {
     for (const f of st.fields) {
       const key = `${st.displayName}.${targetName(f)}`;
@@ -68,12 +74,17 @@ export function mappingSheetRows(
       const m = mappings.get(`${st.id}/${f.id}`);
       let tables: string[] = [];
       let fields: string[] = [];
-      let kind = '';
-      let note = item?.note ?? '';
+      const comment: string[] = [];
+      let tone: Tone = '';
       if (item) {
         tables = item.sources.map((s) => s.table);
         fields = item.sources.map((s) => s.field);
-        kind = item.kind;
+        const label = sc ? BAND_LABEL[sc.band] : 'Proposal';
+        tone = sc ? (sc.band === 'na' ? 'grey' : sc.band) : '';
+        const kind = item.kind !== 'direct' && item.kind !== 'none' ? ` (${item.kind})` : '';
+        comment.push(`${label}${kind}: ${item.rationale}`.trim());
+        if (item.note) comment.push(item.note);
+        if (sc?.alreadyMapped) comment.push('Already mapped in the app, the app keeps its mapping.');
       } else if (m) {
         const refs = m.sourceReferences.flatMap((r) => {
           const d = datasets.get(r.datasetId);
@@ -82,29 +93,35 @@ export function mappingSheetRows(
         });
         tables = refs.map((r) => r.table);
         fields = refs.map((r) => r.field);
-        kind = m.mappingType === 'direct' && refs.length <= 1 ? 'direct' : m.mappingType === 'direct' ? 'combine' : m.mappingType;
-        note = `Already mapped in the app (${m.mappingType}).`;
+        comment.push(`Already mapped in the app (${m.mappingType}).`);
       }
-      rows.push({
-        'Sheet Name': st.displayName,
-        'Group Name': f.group ?? '',
-        'Field Description': f.description ?? f.displayName,
-        Importance: f.importance ?? (f.required ? 'mandatory' : ''),
-        Type: f.nativeType ?? f.datatype,
-        Length: f.length ?? '',
-        Decimal: f.decimals ?? '',
-        'Target Field': targetName(f),
-        Table: tables.join(', '),
-        Field: fields.join(', '),
-        Kind: kind,
-        Note: note,
-        Confidence: sc ? BAND_LABEL[sc.band] : '',
-        Rationale: item?.rationale ?? '',
+      lines.push({
+        tone,
+        row: {
+          'Sheet Name': st.displayName,
+          'Group Name': f.group ?? '',
+          'Field Description': f.description ?? f.displayName,
+          Importance: f.importance ?? (f.required ? 'mandatory' : ''),
+          Type: f.nativeType ?? f.datatype,
+          Length: f.length ?? '',
+          Decimal: f.decimals ?? '',
+          'SAP Structure': '',
+          'SAP Field': targetName(f),
+          Table: tables.join(', '),
+          Field: fields.join(', '),
+          Comments: comment.join('\n'),
+        },
       });
     }
   }
-  return rows;
+  return lines;
 }
+
+export const mappingSheetRows = (
+  project: Project,
+  proposal?: Proposal,
+  scored: readonly ScoredItem[] = [],
+): Row[] => mappingSheetLines(project, proposal, scored).map((l) => l.row);
 
 const norm = (s: string): string => s.replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
 const KINDS = ['direct', 'combine', 'constant', 'lookup', 'none'] as const;
@@ -119,7 +136,7 @@ export type SheetReadResult =
   | { ok: false; error: string };
 
 /**
- * Reads an edited mapping sheet back into a proposal. Rows are matched to the target by Sheet Name and Target Field.
+ * Reads an edited mapping sheet back into a proposal. Rows are matched to the target by Sheet Name and SAP Field.
  * Rows with no Table, Field or Kind are left out (no answer). Problems are listed per row as warnings, never silently
  * dropped; a row that cannot be read is skipped with its reason.
  */
@@ -140,7 +157,7 @@ export function proposalFromSheetRows(
     const r: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(raw)) r[norm(k)] = v;
     const sheet = String(r['sheetname'] ?? '').trim();
-    const field = String(r['targetfield'] ?? '').trim();
+    const field = String(r['sapfield'] ?? r['targetfield'] ?? '').trim();
     if (sheet === '' || field === '') return;
     seenAny = true;
     const line = `Row ${i + 2} (${sheet}.${field})`;
@@ -151,7 +168,12 @@ export function proposalFromSheetRows(
     const tables = list(r['table']);
     const fields = list(r['field']);
     const kindText = String(r['kind'] ?? '').trim().toLowerCase();
-    const note = String(r['note'] ?? '').trim();
+    // The first line of a comment this app wrote ("Green: ...") is information, not the user's note.
+    const note = String(r['comments'] ?? r['note'] ?? '')
+      .split(/\r?\n/)
+      .filter((l, n) => !(n === 0 && /^(green|yellow|red|no source|proposal)\b/i.test(l.trim())))
+      .join('\n')
+      .trim();
     if (tables.length === 0 && fields.length === 0 && kindText === '') return;
     if (tables.length !== fields.length && !(tables.length === 1 && fields.length > 1)) {
       warnings.push(`${line}: ${tables.length} tables but ${fields.length} fields, skipped.`);
@@ -183,7 +205,7 @@ export function proposalFromSheetRows(
     });
   });
   if (!seenAny) {
-    return { ok: false, error: 'This does not look like a mapping sheet. Expected the columns Sheet Name and Target Field.' };
+    return { ok: false, error: 'This does not look like a mapping sheet. Expected the columns Sheet Name and SAP Field.' };
   }
   return {
     ok: true,

@@ -4,7 +4,7 @@ import {
   MAPPING_SHEET_COLUMNS,
   MAPPING_SHEET_HELP,
   TABLE_PLAN_COLUMNS,
-  mappingSheetRows,
+  mappingSheetLines,
   tablePlanToRows,
   type Proposal,
   type ScoredItem,
@@ -15,22 +15,23 @@ type Row = Record<string, string | number>;
 const text = (rows: readonly Row[], header: readonly string[]): string[][] =>
   rows.map((r) => header.map((h) => String(r[h] ?? '')));
 
-/** Where the user types (Table, Field, Kind, Note) is yellow; the key columns are grey; confidence is coloured. */
+/**
+ * The template's Field List columns first, in its order, then Table, Field and Comments. Table and Field take the
+ * colour of the proposal's confidence; the user's own entries stay plain yellow.
+ */
 const MAPPING_COLUMNS: Record<(typeof MAPPING_SHEET_COLUMNS)[number], Omit<StyledColumn, 'header'>> = {
   'Sheet Name': { width: 24, kind: 'band' },
-  'Group Name': { width: 16, kind: 'info' },
-  'Field Description': { width: 40, kind: 'info' },
+  'Group Name': { width: 18, kind: 'info' },
+  'Field Description': { width: 38, kind: 'info' },
   Importance: { width: 18, kind: 'info' },
   Type: { width: 10, kind: 'info' },
   Length: { width: 8, kind: 'info' },
   Decimal: { width: 8, kind: 'info' },
-  'Target Field': { width: 22, kind: 'key' },
-  Table: { width: 18, kind: 'input' },
-  Field: { width: 24, kind: 'input' },
-  Kind: { width: 12, kind: 'input' },
-  Note: { width: 36, kind: 'input' },
-  Confidence: { width: 12, kind: 'confidence' },
-  Rationale: { width: 50, kind: 'info' },
+  'SAP Structure': { width: 16, kind: 'info' },
+  'SAP Field': { width: 30, kind: 'key' },
+  Table: { width: 16, kind: 'input', tone: true },
+  Field: { width: 22, kind: 'input', tone: true },
+  Comments: { width: 60, kind: 'info' },
 };
 
 const TABLE_COLUMNS: Record<(typeof TABLE_PLAN_COLUMNS)[number], Omit<StyledColumn, 'header'>> = {
@@ -70,14 +71,16 @@ export function mappingSheetWorkbook(
   plan: TablePlan | undefined,
 ) {
   const header = [...MAPPING_SHEET_COLUMNS];
+  const lines = mappingSheetLines(project, proposal, scored);
   const name = project.targetDefinition?.name ?? project.name;
   const sheets: StyledSheet[] = [
     {
       name: 'Mapping',
       title: `Mapping sheet: ${name}`,
-      subtitle: 'Fill the yellow columns Table and Field. Keep Sheet Name and Target Field as they are. Upload the file back in Map.',
+      subtitle: 'Fill Table and Field for each target field. Keep Sheet Name and SAP Field as they are. Upload the file back in Map.',
       columns: header.map((h) => ({ header: h, ...MAPPING_COLUMNS[h] })),
-      rows: text(mappingSheetRows(project, proposal, scored), header),
+      rows: text(lines.map((l) => l.row), header),
+      tones: lines.map((l) => l.tone),
     },
     {
       name: 'Read me',

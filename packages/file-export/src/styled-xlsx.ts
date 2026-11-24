@@ -24,6 +24,8 @@ export interface StyledColumn {
   /** Width in characters. */
   width: number;
   kind: ColumnKind;
+  /** The cells take the row's tone (green, yellow, red or grey) when it has one. */
+  tone?: boolean;
 }
 
 export interface StyledSheet {
@@ -34,6 +36,8 @@ export interface StyledSheet {
   subtitle?: string;
   columns: readonly StyledColumn[];
   rows: readonly (readonly string[])[];
+  /** One tone per row: green, yellow, red, grey or empty. Used by columns that have `tone`. */
+  tones?: readonly string[];
 }
 
 // Style ids, in the order of cellXfs below.
@@ -121,7 +125,8 @@ function confidenceStyle(text: string): number {
   return t === 'green' ? S.green : t === 'yellow' ? S.yellow : t === 'red' ? S.red : t === '' ? S.info : S.grey;
 }
 
-function bodyStyle(kind: ColumnKind, text: string): number {
+function bodyStyle(kind: ColumnKind, text: string, tone?: string): number {
+  if (tone) return confidenceStyle(tone);
   switch (kind) {
     case 'band':
       return S.band;
@@ -196,12 +201,13 @@ export function toStyledXlsx(sheets: readonly StyledSheet[]): Result<XlsxOutput>
     rows.push(
       `<row r="${r}" ht="30" customHeight="1">${s.columns.map((c, n) => cell(`${col(n)}${r}`, c.header, c.kind === 'input' ? S.inputHeader : S.header)).join('')}</row>`,
     );
-    for (const row of s.rows) {
+    s.rows.forEach((row, ri) => {
       r++;
+      const tone = s.tones?.[ri];
       rows.push(
-        `<row r="${r}">${s.columns.map((c, n) => cell(`${col(n)}${r}`, row[n] ?? '', bodyStyle(c.kind, row[n] ?? ''))).join('')}</row>`,
+        `<row r="${r}">${s.columns.map((c, n) => cell(`${col(n)}${r}`, row[n] ?? '', bodyStyle(c.kind, row[n] ?? '', c.tone ? tone : undefined))).join('')}</row>`,
       );
-    }
+    });
     files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"${i === 0 ? ' tabSelected="1"' : ''} showGridLines="0"><pane ySplit="${headerRow}" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.columns
         .map((c, n) => `<col min="${n + 1}" max="${n + 1}" width="${c.width}" customWidth="1"/>`)

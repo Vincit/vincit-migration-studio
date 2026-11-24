@@ -65,12 +65,12 @@ test.describe('Proposed mapping (M22)', () => {
 
 test.describe('Mapping sheet in Excel (M23)', () => {
   const SHEET = [
-    'Sheet Name,Group Name,Field Description,Importance,Type,Length,Decimal,Target Field,Table,Field,Kind,Note,Confidence,Rationale',
-    'Profit Center,,Profit Center,mandatory,Text,10,,Profit Center,CEPC,Profit Center,,,,',
-    'Profit Center,,Region,,Text,,,Region,CEPC,Country,,,,',
-    'Profit Center,,Language,,Text,,,Language,,,,,,',
-    'Company Codes,,Company Code,mandatory,Text,4,,Company Code,CEPC_BUKRS,Company Code,,,,',
-    'Company Codes,,Bogus,,Text,,,Bogus,CEPC,Country,,,,',
+    'Sheet Name,Group Name,Field Description,Importance,Type,Length,Decimal,SAP Structure,SAP Field,Table,Field,Comments',
+    'Profit Center,,Profit Center,mandatory,Text,10,,,Profit Center,CEPC,Profit Center,',
+    'Profit Center,,Region,,Text,,,,Region,CEPC,Country,Checked with the customer.',
+    'Profit Center,,Language,,Text,,,,Language,,,',
+    'Company Codes,,Company Code,mandatory,Text,4,,,Company Code,CEPC_BUKRS,Company Code,',
+    'Company Codes,,Bogus,,Text,,,,Bogus,CEPC,Country,',
   ].join('\n');
 
   test('the mapping sheet downloads as Excel, and a filled copy uploads back and is applied', async ({ page }) => {
@@ -145,8 +145,7 @@ test.describe('Styled mapping sheet (M25)', () => {
     await page.getByRole('button', { name: 'Clear' }).click();
     await expect(page.getByTestId('proposal-summary')).toHaveCount(0);
     await page.getByTestId('proposal-file-input').setInputFiles(saved);
-    await expect(page.getByTestId('proposal-message')).toContainText('Read 4 mapped fields');
+    await expect(page.getByTestId('proposal-message')).toContainText('Read 3 mapped fields');
     await expect(page.getByTestId('count-green')).toContainText('2');
-    await expect(page.getByTestId('count-na')).toContainText('1');
   });
 });

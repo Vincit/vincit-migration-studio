@@ -72,6 +72,25 @@ describe('M25 styled workbook', () => {
     expect(toStyledXlsx([]).ok).toBe(false);
   });
 
+  it('M25-06 columns with tone take the row tone (green, yellow, red, grey); rows without a tone keep the input colour', () => {
+    const sh: StyledSheet = {
+      name: 'Mapping',
+      columns: [
+        { header: 'SAP Field', width: 20, kind: 'key' },
+        { header: 'Table', width: 14, kind: 'input', tone: true },
+        { header: 'Comments', width: 40, kind: 'info' },
+      ],
+      rows: [['A', 'ANLA', 'x'], ['B', 'ANLB', 'x'], ['C', '', 'x'], ['D', 'ANLC', 'x'], ['E', 'ANLD', 'x']],
+      tones: ['green', 'yellow', 'red', 'grey', ''],
+    };
+    const r = toStyledXlsx([sh]);
+    if (!r.ok) throw new Error('xlsx');
+    const ws = parts(r.value.bytes)['xl/worksheets/sheet1.xml']!;
+    const styleOf = (ref: string): string => new RegExp(`<c r="${ref}" s="(\\d+)"`).exec(ws)![1]!;
+    expect([styleOf('B2'), styleOf('B3'), styleOf('B4'), styleOf('B5'), styleOf('B6')]).toEqual(['7', '8', '9', '10', '5']);
+    expect(styleOf('C2')).toBe('4');
+  });
+
   it('M25-05 a sheet without a title has its header on row 1', () => {
     const plain: StyledSheet = { name: 'Mapping', columns: sheet().columns, rows: sheet().rows };
     const r = toStyledXlsx([plain]);

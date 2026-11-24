@@ -6,6 +6,9 @@ export const CUSTOMER_FILE = 'customer.json';
 export const OBJECT_FILE = 'object.json';
 export const PROJECT_FILE = 'project.mms.json';
 export const ARCHIVE_DIR = '_archive';
+/** Workspace-level learning memory (general layer). Not a customer. */
+export const MEMORY_DIR = '_memory';
+export const MEMORY_FILE = 'memory.json';
 export const SOURCES_DIR = 'sources';
 export const TARGET_DIR = 'target';
 export const OUTPUT_DIR = 'output';

@@ -101,3 +101,30 @@ test.describe('Mapping sheet in Excel (M23)', () => {
     await expect(page.getByTestId('proposal-message')).toContainText('Sheet Name');
   });
 });
+
+test.describe('Learning memory (M24)', () => {
+  test('approved mappings are remembered, and a later proposal can start from memory', async ({ page }) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+    await expect(page.getByTestId('memory-summary')).toContainText('0 customer and 0 general');
+    await expect(page.getByTestId('memory-suggest')).toBeDisabled();
+
+    await page.getByTestId('proposal-file-input').setInputFiles(file('proposal.json', PROPOSAL));
+    await page.getByTestId('apply-green').click();
+    await page.getByTestId('approve-green').click();
+    await page.getByTestId('memory-remember').click();
+    await expect(page.getByTestId('proposal-message')).toContainText('Remembered 2 approved mappings');
+    await expect(page.getByTestId('memory-summary')).toContainText('2 customer and 2 general');
+
+    // Start again from memory: clear the proposal, then suggest.
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByTestId('proposal-summary')).toHaveCount(0);
+    await page.getByTestId('memory-suggest').click();
+    await expect(page.getByTestId('proposal-message')).toContainText('3 fields suggested');
+    await expect(page.getByTestId('proposal-summary')).toBeVisible();
+    await page.getByTestId('band-green').click();
+    await expect(page.getByTestId('band-list-green')).toContainText('Approved');
+  });
+});

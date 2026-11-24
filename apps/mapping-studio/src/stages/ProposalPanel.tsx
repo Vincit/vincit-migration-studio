@@ -12,8 +12,11 @@ import {
   MAPPING_SHEET_COLUMNS,
   MAPPING_SHEET_HELP,
   TABLE_PLAN_COLUMNS,
+  buildGraph,
   buildProposeRequest,
   mappingSheetRows,
+  memoryEvidence,
+  proposalFromMemory,
   proposalCounts,
   tablePlanToRows,
   proposalFromClaude,
@@ -25,6 +28,7 @@ import { BandChip } from '../components/confidence';
 import { Section } from '../components/common';
 import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
+import { useMemory } from '../memory';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
 import { readMappingSheetFile } from '../lib/files';
 import { MIME, downloadFile } from '../lib/storage';
@@ -71,14 +75,22 @@ export function ProposalPanel() {
     };
   }, []);
 
+  const { stores, remember, error: memoryError } = useMemory();
+  const entity = state.project.businessEntity || state.project.name;
   const proposal = state.proposal;
   const scored = useMemo(
     () =>
       proposal
-        ? scoreProposal(state.project, proposal, { plan: state.tablePlan, dictionary: state.dictionary })
+        ? scoreProposal(state.project, proposal, {
+            plan: state.tablePlan,
+            dictionary: state.dictionary,
+            memory: (item) => memoryEvidence(stores, entity, item),
+          })
         : [],
-    [proposal, state.project, state.tablePlan, state.dictionary],
+    [proposal, state.project, state.tablePlan, state.dictionary, stores, entity],
   );
+  const graph = useMemo(() => buildGraph([stores.customer, stores.general]), [stores]);
+  const remembered = stores.customer.decisions.length + stores.general.decisions.length;
   const counts = proposal ? proposalCounts(state.project, scored) : undefined;
 
   const request = () =>
@@ -122,6 +134,20 @@ export function ProposalPanel() {
       setPreview(undefined);
       if (r.status === 'needs-review') setMessage({ intent: 'warning', text: `Check the proposal: ${r.issues.join(' ')}` });
     });
+
+  const suggestFromMemory = () => {
+    const p = proposalFromMemory(stores, state.project, entity, new Date().toISOString());
+    if (p.items.length === 0) {
+      setMessage({ intent: 'info', text: 'Nothing in the memory fits these target fields and loaded tables yet.' });
+      return;
+    }
+    send({ type: 'proposalSet', proposal: p });
+    setMessage({ intent: 'info', text: `${p.items.length} fields suggested from what you approved before.` });
+  };
+  const doRemember = async () => {
+    const r = await remember();
+    if (r) setMessage({ intent: 'info', text: `Remembered ${r.learned} approved mappings${r.skipped > 0 ? `, ${r.skipped} skipped (constants, JavaScript or no source)` : ''}.` });
+  };
 
   const [warnings, setWarnings] = useState<string[]>([]);
   const onUpload = async (files: File[]) => {
@@ -210,6 +236,23 @@ export function ProposalPanel() {
           A copy of the Field List with Table and Field columns. Fill it in Excel and upload it back below.
         </Text>
       </div>
+      <div className={s.row}>
+        <Button onClick={suggestFromMemory} disabled={!ready || remembered === 0} data-testid="memory-suggest">
+          Suggest from memory
+        </Button>
+        <Button onClick={() => void doRemember()} data-testid="memory-remember">
+          Remember approved mappings
+        </Button>
+        <Text size={200} className={s.muted} data-testid="memory-summary">
+          Memory: {stores.customer.decisions.length} customer and {stores.general.decisions.length} general decisions
+          ({graph.nodes.length} nodes, {graph.edges.length} links).
+        </Text>
+      </div>
+      {memoryError && (
+        <MessageBar intent="warning">
+          <MessageBarBody>The memory was not saved: {memoryError}</MessageBarBody>
+        </MessageBar>
+      )}
       <UploadZone
         label="Upload mapping sheet"
         expects="The mapping sheet you downloaded, filled in (.xlsx or .csv), or a proposal .json. Rows are matched by Sheet Name and Target Field."

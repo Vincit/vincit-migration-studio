@@ -1,6 +1,8 @@
 import {
   DICTIONARY_DIR,
   OUTPUT_DIR,
+  MEMORY_DIR,
+  MEMORY_FILE,
   SOURCES_DIR,
   TARGET_DIR,
   ARCHIVE_DIR,
@@ -144,6 +146,9 @@ export interface WorkspaceApi {
   saveInput: (kind: 'sources' | 'target' | 'dictionary', file: File) => Promise<Result>;
   /** The source files kept with the open object, as files, for re-attaching their rows. */
   readSources: () => Promise<File[]>;
+  /** Learning memory files: the general layer (workspace) or the open customer's layer. Text, or undefined when none yet. */
+  readMemory: (layer: 'customer' | 'general') => Promise<string | undefined>;
+  writeMemory: (layer: 'customer' | 'general', text: string) => Promise<Result>;
   /** Saves the files of a run into a new folder under the open object's output folder. */
   saveOutput: (
     files: { name: string; bytes: Uint8Array }[],
@@ -797,6 +802,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             ok: false,
             message: e instanceof Error ? e.message : 'The files were not saved.',
           };
+        }
+      },
+      readMemory: async (layer) => {
+        const ctx = ctxRef.current;
+        const o = openRef.current;
+        if (!ctx) return undefined;
+        if (layer === 'customer' && !o) return undefined;
+        return ctx.port.readText(
+          layer === 'general' ? [MEMORY_DIR, MEMORY_FILE] : [o!.customerFolder, MEMORY_FILE],
+        );
+      },
+      writeMemory: async (layer, text) => {
+        const ctx = ctxRef.current;
+        const o = openRef.current;
+        if (!ctx) return { ok: false, message: 'No workspace is open.' };
+        if (layer === 'customer' && !o) return { ok: false, message: 'No business object is open.' };
+        try {
+          await ctx.port.writeText(
+            layer === 'general' ? [MEMORY_DIR, MEMORY_FILE] : [o!.customerFolder, MEMORY_FILE],
+            text,
+          );
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, message: e instanceof Error ? e.message : 'The memory was not saved.' };
         }
       },
       readSources: async () => {

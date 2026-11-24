@@ -447,3 +447,11 @@ Design: `docs/superpowers/specs/2026-11-24-target-first-mapping-design.md`. The 
 - Privacy: Claude sees structure only. A job input goes through a strict schema (unknown keys refused) and a guard that refuses data-like keys (`rows`, `values`, `samples`, `data`, ...). The preview endpoint returns exactly the payload and prompt that a run would send.
 - Guided run: schema-validated answer, then mechanical checks (every target sheet has a source table, `usedBy` names real sheets, key fields are extracted). Failures retry with feedback (default 2 retries), then the result is `needs-review` with the last output and the issues. Judgment calls always go to the user.
 - Bridge safety: fixed job ids (unknown is 404), loopback Host only, CORS only for the dev app origin, 1 MB body limit, nothing from a request is executed.
+
+### 23.1 Tables, structures, proposal, sheet and memory (M20 to M24)
+
+- Wizard order Target, Tables, Sources, Map, Test, Ready (classic `?legacy=1` opens on Sources). `TablePlan` (table list), `Proposal` (advice per target field) and the learning memory are saved with the project or beside it as optional, additive files. The canonical mapping model is unchanged: a proposal becomes ordinary `direct` mappings with status `needsReview`, and approval makes them `mapped`.
+- Confidence (`scoreProposal`) is computed locally from evidence (source exists, types, length, names, table list, citation, memory), never from the model's own say-so. Only a single direct source can be green.
+- Verification (`verifyTablePlan`): proposed fields are checked against the DD03L dictionary or the loaded headers. DD02T and DD03T exports add descriptions. None of these hold row data.
+- Mapping sheet (`mapping-sheet.ts`): a copy of the Field List with Table and Field columns, read back by Sheet Name and Target Field. Bad rows are reported, never dropped silently. The template file is never changed.
+- Memory (`memory.ts`): decisions in two layers as plain JSON (`_memory/memory.json`, `<customer>/memory.json`), graph built in memory. The general layer never holds Z or Y names, notes, constants or lookup entries. Approved snapshots and a button write to it; memory adds evidence to confidence and can build a proposal without Claude.

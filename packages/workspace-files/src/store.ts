@@ -1,5 +1,6 @@
 import {
   ARCHIVE_DIR,
+  MEMORY_DIR,
   BusinessObjectSchema,
   CUSTOMER_FILE,
   CustomerSchema,
@@ -109,7 +110,7 @@ export async function scanCustomers(
   const customers: CustomerEntry[] = [];
   const skipped: SkippedFolder[] = [];
   for (const e of await port.list([])) {
-    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name.startsWith('.')) continue;
+    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name === MEMORY_DIR || e.name.startsWith('.')) continue;
     const text = await port.readText([e.name, CUSTOMER_FILE]);
     if (text === undefined) {
       skipped.push({ folder: e.name, reason: 'it has no customer.json' });
@@ -126,7 +127,7 @@ export async function scanCustomers(
 export async function listCustomers(port: FilePort): Promise<CustomerEntry[]> {
   const out: CustomerEntry[] = [];
   for (const e of await port.list([])) {
-    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name.startsWith('.')) continue;
+    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name === MEMORY_DIR || e.name.startsWith('.')) continue;
     const customer = await readCustomer(port, e.name);
     if (customer) out.push({ folder: e.name, customer });
   }
@@ -140,7 +141,7 @@ export async function createCustomer(
 ): Promise<Outcome<CustomerEntry>> {
   if (name.trim() === '') return fail('Give the customer a name.');
   const existing = (await ctx.port.list([])).map((e) => e.name);
-  const folder = uniqueName(safeName(name), [...existing, ARCHIVE_DIR]);
+  const folder = uniqueName(safeName(name), [...existing, ARCHIVE_DIR, MEMORY_DIR]);
   const customer: Customer = {
     id: ctx.newId(),
     name: name.trim(),
@@ -388,7 +389,7 @@ export interface NestedWorkspace {
 export async function findNestedWorkspaces(port: FilePort): Promise<NestedWorkspace[]> {
   const out: NestedWorkspace[] = [];
   for (const e of await port.list([])) {
-    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name.startsWith('.')) continue;
+    if (e.kind !== 'dir' || e.name === ARCHIVE_DIR || e.name === MEMORY_DIR || e.name.startsWith('.')) continue;
     const inner = scopedPort(port, [e.name]);
     if ((await inspectRoot(inner)) !== 'workspace') continue;
     out.push({ folder: e.name, customers: (await scanCustomers(inner)).customers.length });

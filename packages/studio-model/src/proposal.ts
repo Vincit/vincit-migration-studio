@@ -160,14 +160,20 @@ const family = (t: string): string =>
 /**
  * Confidence from evidence, never from the model's own say-so:
  * the source exists in the real structure (0.35), types fit (0.20), length fits (0.10),
- * names or descriptions overlap (0.20), the table is meant for this sheet (0.10), a source is cited (0.05).
+ * names or descriptions overlap (0.20), the table is meant for this sheet (0.10), a source is cited (0.05),
+ * and the same decision was approved before (memory, up to 0.15 extra, capped at 1).
  * Only a single-source direct proposal can be green. Combine, constant and lookup are advice for the user:
  * yellow at best. No source is "na".
  */
 export function scoreProposal(
   project: Project,
   proposal: Proposal,
-  extras: { plan?: TablePlan | undefined; dictionary?: FieldDictionary | undefined } = {},
+  extras: {
+    plan?: TablePlan | undefined;
+    dictionary?: FieldDictionary | undefined;
+    /** Approved before? Returns how often and from which layer. */
+    memory?: ((item: ProposalItem) => { count: number; layer: string } | undefined) | undefined;
+  } = {},
 ): ScoredItem[] {
   const target = project.targetDefinition;
   const datasets = project.sourceDefinitions.flatMap((s) => s.datasets);
@@ -232,6 +238,11 @@ export function scoreProposal(
     if (planned?.usedBy.some((u) => u === item.sheet)) {
       score += 0.1;
       reasons.push('The table list names this table for this sheet.');
+    }
+    const seen = extras.memory?.(item);
+    if (seen) {
+      score += 0.15;
+      reasons.push(`Approved before ${seen.count} time${seen.count === 1 ? '' : 's'} (${seen.layer} memory).`);
     }
     if ((item.citations?.length ?? 0) > 0) {
       score += 0.05;

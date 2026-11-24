@@ -25,6 +25,7 @@ import {
 import { useState } from 'react';
 import { Section } from '../components/common';
 import { nowIso, useStudio } from '../context';
+import { useMemory } from '../memory';
 
 const useStyles = makeStyles({
   row: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalM, flexWrap: 'wrap' },
@@ -77,8 +78,12 @@ export function SnapshotsSection() {
     setProblems([]);
   };
 
-  const mark = (id: string, marker: SnapshotMarker) =>
+  const { remember } = useMemory();
+  const mark = (id: string, marker: SnapshotMarker) => {
     send({ type: 'snapshotMarked', snapshotId: id, marker });
+    // An approved snapshot teaches the memory what was decided.
+    if (marker === 'approved') void remember();
+  };
   const reload = (id: string) => {
     if (!draftSaved) setConfirmReload(id);
     else send({ type: 'snapshotRestored', snapshotId: id });

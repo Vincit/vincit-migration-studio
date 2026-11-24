@@ -10,9 +10,13 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import {
-  buildFindTablesRequest,
+  buildFillRequest,
+  chunkFillRequest,
+  itemsFromFill,
+  mergeProposal,
   missingTables,
-  tablePlanFromClaude,
+  scoreProposal,
+  tablePlanFromProposal,
   verifyTablePlan,
 } from '@mms/studio-model';
 import { useEffect, useState } from 'react';
@@ -21,12 +25,12 @@ import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
 import {
   bridgeAvailable,
-  previewFindTables,
-  runFindTables,
+  previewFillFieldList,
+  runFillFieldList,
   type BridgePreview,
 } from '../lib/bridge';
 import { readTablePlanFile } from '../lib/files';
-import { tablePlanWorkbook } from '../lib/sheets';
+import { mappingSheetWorkbook, tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
 const useStyles = makeStyles({
@@ -75,21 +79,30 @@ export function TablesStage() {
   }, []);
 
   const request = () =>
-    target
-      ? buildFindTablesRequest(target, {
-          entity: state.project.businessEntity || state.project.name,
-          system,
-          scope,
-        })
-      : undefined;
+    buildFillRequest(state.project, {
+      entity: state.project.businessEntity || state.project.name,
+      system,
+      scope,
+    });
+  const [progress, setProgress] = useState<string | undefined>();
+  /** Rows Claude has not answered yet: a second press continues where it stopped. */
+  const answered = new Set((state.proposal?.items ?? []).map((i) => `${i.sheet}.${i.field}`));
+  const remaining = () => {
+    const req = request();
+    if (!req) return undefined;
+    const rows = req.fieldList.filter((r) => !answered.has(`${r.sheet}.${r.field}`));
+    return rows.length === 0 ? undefined : { ...req, fieldList: rows };
+  };
+  const left = remaining()?.fieldList.length ?? 0;
 
   const doPreview = async () => {
-    const req = request();
+    const req = remaining();
     if (!req) return;
     setBusy('preview');
     setMessage(undefined);
     try {
-      const p = await previewFindTables(req);
+      const first = chunkFillRequest(req)[0]!;
+      const p = await previewFillFieldList(first);
       if (p.ok) setPreview(p);
       else setMessage({ intent: 'error', text: p.error });
     } catch (e) {
@@ -100,34 +113,51 @@ export function TablesStage() {
   };
 
   const doRun = async () => {
-    const req = request();
+    const req = remaining();
     if (!req) return;
     setBusy('run');
     setMessage(undefined);
+    setPreview(undefined);
+    const chunks = chunkFillRequest(req);
+    let proposal = state.proposal;
+    const descriptions = new Map<string, string>();
+    for (const t of state.tablePlan?.tables ?? []) descriptions.set(t.table.toUpperCase(), t.description);
+    let done = 0;
     try {
-      const r = await runFindTables(req);
-      if (r.status === 'refused') {
-        setMessage({ intent: 'error', text: r.error });
-        return;
+      for (const chunk of chunks) {
+        setProgress(`Claude is filling rows ${done + 1} to ${done + chunk.fieldList.length} of ${req.fieldList.length}`);
+        const r = await runFillFieldList(chunk);
+        if (r.status === 'refused') throw new Error(r.error);
+        const read = itemsFromFill(r.output, chunk);
+        if (!read.ok) throw new Error(`Claude's answer could not be used: ${read.error}`);
+        proposal = mergeProposal(proposal, read.items, new Date().toISOString());
+        for (const t of read.tables) descriptions.set(t.table.toUpperCase(), t.description);
+        // Keep each chunk as it arrives, so a failure later never loses what is done.
+        send({ type: 'proposalSet', proposal });
+        send({ type: 'tablePlanSet', plan: tablePlanFromProposal(proposal, descriptions, new Date().toISOString()) });
+        done += chunk.fieldList.length;
+        if (r.status === 'needs-review') {
+          setMessage({ intent: 'warning', text: `Check rows ${done - chunk.fieldList.length + 1} to ${done}: ${r.issues.join(' ')}` });
+        }
       }
-      const parsed = tablePlanFromClaude(r.output, new Date().toISOString());
-      if (!parsed.ok) {
-        setMessage({ intent: 'error', text: `Claude's answer could not be used: ${parsed.error}` });
-        return;
-      }
-      send({ type: 'tablePlanSet', plan: parsed.plan });
-      setPreview(undefined);
-      if (r.status === 'needs-review') {
-        setMessage({
-          intent: 'warning',
-          text: `Check the list: ${r.issues.join(' ')}`,
-        });
-      }
+      setMessage((m) => m ?? { intent: 'info', text: `Filled ${done} rows.` });
     } catch (e) {
-      setMessage({ intent: 'error', text: (e as Error).message });
+      setMessage({
+        intent: 'error',
+        text: `${(e as Error).message} ${done > 0 ? `${done} rows are kept. ` : ''}Press the button again to continue with the rest.`,
+      });
     } finally {
       setBusy(undefined);
+      setProgress(undefined);
     }
+  };
+
+  const scored = state.proposal
+    ? scoreProposal(state.project, state.proposal, { plan: state.tablePlan, dictionary: state.dictionary })
+    : [];
+  const downloadFilled = () => {
+    const out = mappingSheetWorkbook(state.project, state.proposal, scored, state.tablePlan);
+    if (out.ok) downloadFile('Field_List_Mapping.xlsx', out.value.bytes, MIME['xlsx']!);
   };
 
   const onUpload = async (files: File[]) => {
@@ -171,7 +201,7 @@ export function TablesStage() {
           </MessageBar>
         ) : (
           <div className={s.card}>
-            <Text weight="semibold">Ask Claude</Text>
+            <Text weight="semibold">Fill the Field List with Claude</Text>
             <div className={s.row}>
               <Input
                 aria-label="Source system"
@@ -212,13 +242,23 @@ export function TablesStage() {
                 onClick={() => void doRun()}
                 data-testid="tables-run"
               >
-                Find source tables with Claude
+                {left > 0 && state.proposal ? `Continue (${left} rows left)` : 'Fill the Field List with Claude'}
               </Button>
-              {busy === 'run' && <Spinner size="tiny" label="Claude is searching, this can take a few minutes" />}
+              {busy === 'run' && <Spinner size="tiny" label={progress ?? 'Claude is working, this can take a few minutes'} />}
             </div>
             <Text size={200} className={s.muted}>
-              Only table and field names, types and lengths are sent. Never data. Preview first, then send.
+              Claude gets the Field List only: descriptions, types and lengths, never data. It answers every row with the most likely source table and field, then the table list below is built from the answers.
             </Text>
+            {state.proposal && (
+              <div className={s.row}>
+                <Button onClick={downloadFilled} data-testid="fill-download">
+                  Download the filled Field List (Excel)
+                </Button>
+                <Text size={200} className={s.muted}>
+                  {state.proposal.items.length} rows answered. Edit in Excel and upload it back in Map.
+                </Text>
+              </div>
+            )}
             {preview && (
               <pre className={s.pre} data-testid="tables-payload">
                 {preview.payloadJson}

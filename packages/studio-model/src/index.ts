@@ -16,3 +16,4 @@ export * from './table-verify.js';
 export * from './proposal.js';
 export * from './mapping-sheet.js';
 export * from './memory.js';
+export * from './fill.js';

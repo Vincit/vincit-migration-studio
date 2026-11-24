@@ -2,28 +2,24 @@ import {
   Button,
   MessageBar,
   MessageBarBody,
-  Spinner,
   Text,
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
 import {
   buildGraph,
-  buildProposeRequest,
   memoryEvidence,
   proposalFromMemory,
   proposalCounts,
-  proposalFromClaude,
   scoreProposal,
   type Band,
 } from '@mms/studio-model';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BandChip } from '../components/confidence';
 import { Section } from '../components/common';
 import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
 import { useMemory } from '../memory';
-import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
 import { readMappingSheetFile } from '../lib/files';
 import { mappingSheetWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
@@ -56,19 +52,8 @@ const ORDER: Band[] = ['green', 'yellow', 'red', 'na'];
 export function ProposalPanel() {
   const s = useStyles();
   const { state, send } = useStudio();
-  const [bridge, setBridge] = useState<boolean | undefined>();
-  const [preview, setPreview] = useState<BridgePreview | undefined>();
-  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ intent: 'error' | 'warning' | 'info'; text: string } | undefined>();
   const [open, setOpen] = useState<Band | undefined>('yellow');
-
-  useEffect(() => {
-    let live = true;
-    void bridgeAvailable().then((ok) => live && setBridge(ok));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const { stores, remember, error: memoryError } = useMemory();
   const entity = state.project.businessEntity || state.project.name;
@@ -88,47 +73,7 @@ export function ProposalPanel() {
   const remembered = stores.customer.decisions.length + stores.general.decisions.length;
   const counts = proposal ? proposalCounts(state.project, scored) : undefined;
 
-  const request = () =>
-    buildProposeRequest(state.project, {
-      entity: state.project.businessEntity || state.project.name,
-      system: 'SAP ECC 6.0',
-      plan: state.tablePlan,
-    });
-  const ready = request() !== undefined;
-
-  const guard = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      await fn();
-    } catch (e) {
-      setMessage({ intent: 'error', text: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const doPreview = () =>
-    guard(async () => {
-      const req = request();
-      if (!req) return;
-      const p = await previewProposeMapping(req);
-      if (p.ok) setPreview(p);
-      else setMessage({ intent: 'error', text: p.error });
-    });
-
-  const doRun = () =>
-    guard(async () => {
-      const req = request();
-      if (!req) return;
-      const r = await runProposeMapping(req);
-      if (r.status === 'refused') return setMessage({ intent: 'error', text: r.error });
-      const parsed = proposalFromClaude(r.output, new Date().toISOString());
-      if (!parsed.ok) return setMessage({ intent: 'error', text: `Claude's answer could not be used: ${parsed.error}` });
-      send({ type: 'proposalSet', proposal: parsed.proposal });
-      setPreview(undefined);
-      if (r.status === 'needs-review') setMessage({ intent: 'warning', text: `Check the proposal: ${r.issues.join(' ')}` });
-    });
+  const ready = state.project.targetDefinition !== undefined;
 
   const suggestFromMemory = () => {
     const p = proposalFromMemory(stores, state.project, entity, new Date().toISOString());
@@ -170,44 +115,14 @@ export function ProposalPanel() {
   return (
     <Section
       title="Proposed mapping"
-      hint="Claude proposes where each target field comes from, using only table and field names. Confidence is checked here against your real structures. Nothing is mapped until you apply it, and applied rows still need your approval."
+      hint="The Field List with a source Table and Field per target field, from Claude or your own sheet. Confidence is checked here against your real structures once you load them. Nothing is mapped until you apply it, and applied rows still need your approval."
     >
-      {!ready ? (
+      {!state.proposal && (
         <MessageBar intent="info" data-testid="proposal-needs-inputs">
-          <MessageBarBody>Load the target and at least one source table first.</MessageBarBody>
+          <MessageBarBody>
+            Nothing proposed yet. Fill the Field List with Claude in step 2 Tables, or upload a mapping sheet below.
+          </MessageBarBody>
         </MessageBar>
-      ) : (
-        <div className={s.card}>
-          {bridge === false && (
-            <MessageBar intent="info" data-testid="proposal-bridge-off">
-              <MessageBarBody>
-                The Claude bridge is not running (<code>npm run bridge</code>). You can upload a proposal file below.
-              </MessageBarBody>
-            </MessageBar>
-          )}
-          <div className={s.row}>
-            <Button disabled={!bridge || busy} onClick={() => void doPreview()} data-testid="proposal-preview">
-              Show what will be sent
-            </Button>
-            <Button
-              appearance="primary"
-              disabled={!bridge || busy || !preview}
-              onClick={() => void doRun()}
-              data-testid="proposal-run"
-            >
-              Propose mapping with Claude
-            </Button>
-            {busy && <Spinner size="tiny" label="Claude is working, this can take a few minutes" />}
-          </div>
-          <Text size={200} className={s.muted}>
-            Only names, types, lengths and descriptions are sent. Never data.
-          </Text>
-          {preview && (
-            <pre className={s.pre} data-testid="proposal-payload">
-              {preview.payloadJson}
-            </pre>
-          )}
-        </div>
       )}
       <div className={s.row}>
         <Button onClick={downloadSheet} disabled={!state.project.targetDefinition} data-testid="sheet-download">

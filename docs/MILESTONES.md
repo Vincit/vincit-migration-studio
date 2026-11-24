@@ -35,6 +35,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M24 ✅ | Learning memory | 043 | Approved mappings written as node/edge files in two layers (customer, general). A second entity gets suggestions from them; no customer values in the general layer. |
 | M25 ✅ | Styled Excel sheets | 044 | The mapping sheet and table list download styled like the SAP template (title band, yellow input columns, coloured confidence, frozen header) and upload back unchanged. |
 | M26 ✅ | Mapping sheet in Field List order | 045 | Every target field is one row in Field List order, followed by Table, Field and Comments; Table and Field coloured by confidence; uploads back unchanged. |
+| M27 ✅ | Fill the Field List with Claude | 046 | The Field List goes to Claude in chunks; every field comes back with source Table, Field and Comments; the table list is built from the answers; failed chunks continue; filled sheet downloads. |
 
 ## Decisions already made
 

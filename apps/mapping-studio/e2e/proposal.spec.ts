@@ -34,8 +34,6 @@ test.describe('Proposed mapping (M22)', () => {
     await addSmallSources(page);
     await loadSmallTarget(page);
     await goToStage(page, 'map');
-    await expect(page.getByTestId('proposal-bridge-off')).toBeVisible();
-    await expect(page.getByTestId('proposal-run')).toBeDisabled();
 
     await page.getByTestId('proposal-file-input').setInputFiles(file('proposal.json', PROPOSAL));
     await expect(page.getByTestId('proposal-summary')).toBeVisible();

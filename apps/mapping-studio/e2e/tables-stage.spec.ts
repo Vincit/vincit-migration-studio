@@ -117,3 +117,63 @@ test.describe('Styled table list (M25)', () => {
     await expect(page.getByTestId('stage-tables-summary')).toContainText('2 tables proposed');
   });
 });
+
+test.describe('Fill the Field List with Claude (M27)', () => {
+  /** A stand-in for the bridge: answers every Field List row with ANLA and the same field name. */
+  async function fakeBridge(page: import('@playwright/test').Page, failFirstRun = false) {
+    let runs = 0;
+    await page.route(/:5174\//, async (route) => {
+      const url = route.request().url();
+      const cors = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
+      if (url.endsWith('/health')) return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, jobs: [] }) });
+      const input = JSON.parse(route.request().postData() ?? '{}') as { fieldList: { id: string; field: string }[] };
+      if (url.endsWith('/preview')) {
+        return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ ok: true, payloadJson: JSON.stringify(input, null, 2), prompt: 'p' }) });
+      }
+      runs++;
+      if (failFirstRun && runs === 1) return route.fulfill({ status: 502, headers: cors, body: JSON.stringify({ error: 'Claude CLI exited with 1' }) });
+      const output = {
+        rows: input.fieldList.map((r) => ({ id: r.id, kind: 'direct', sources: [{ table: 'ANLA', field: r.field }], confidence: 'high', comments: `From ANLA ${r.field}.` })),
+        tables: [{ table: 'ANLA', description: 'Asset master record segment' }],
+      };
+      return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ status: 'ok', output, issues: [], attempts: 1 }) });
+    });
+  }
+
+  test('the preview shows the Field List, Claude fills every row, the table list is built from the answers, and the filled Field List downloads', async ({ page }) => {
+    await fakeBridge(page);
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await expect(page.getByTestId('bridge-off')).toHaveCount(0);
+
+    await page.getByTestId('tables-preview').click();
+    await expect(page.getByTestId('tables-payload')).toContainText('fieldList');
+    await page.getByTestId('tables-run').click();
+    await expect(page.getByTestId('tables-message')).toContainText('Filled 6 rows');
+    await expect(page.getByTestId('tables-list')).toContainText('ANLA');
+    await expect(page.getByTestId('tables-list')).toContainText('Asset master record segment');
+    await expect(page.getByTestId('stage-tables-summary')).toContainText('1 table proposed');
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('fill-download').click();
+    expect((await download).suggestedFilename()).toBe('Field_List_Mapping.xlsx');
+
+    await goToStage(page, 'map');
+    await expect(page.getByTestId('proposal-summary')).toBeVisible();
+    await expect(page.getByTestId('count-green')).toContainText('6');
+  });
+
+  test('a failed call keeps what is done and the button continues', async ({ page }) => {
+    await fakeBridge(page, true);
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('tables-preview').click();
+    await page.getByTestId('tables-run').click();
+    await expect(page.getByTestId('tables-message')).toContainText('Press the button again');
+    await page.getByTestId('tables-preview').click();
+    await page.getByTestId('tables-run').click();
+    await expect(page.getByTestId('tables-message')).toContainText('Filled 6 rows');
+  });
+});

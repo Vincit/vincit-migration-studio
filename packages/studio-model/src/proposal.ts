@@ -13,7 +13,9 @@ import type { TablePlan } from './table-plan.js';
 export const ProposalItemSchema = z.strictObject({
   sheet: z.string().min(1),
   field: z.string().min(1),
-  kind: z.enum(['direct', 'combine', 'constant', 'lookup', 'none']),
+  kind: z.enum(['direct', 'combine', 'constant', 'derived', 'lookup', 'none']),
+  /** What the model said about its own answer. Used only while nothing can be checked against real structures. */
+  confidence: z.enum(['high', 'medium', 'low']).optional(),
   sources: z.array(z.strictObject({ table: z.string().min(1), field: z.string().min(1) })),
   rationale: z.string(),
   note: z.string().optional(),
@@ -181,6 +183,7 @@ export function scoreProposal(
     project.mappingDefinition.mappings.map((m) => `${m.targetStructureId}/${m.targetFieldId}`),
   );
   const dictFields = new Set((extras.dictionary?.entries ?? []).map((e) => `${up(e.table)}.${up(e.field)}`));
+  const dictTables = new Set((extras.dictionary?.entries ?? []).map((e) => up(e.table)));
   return proposal.items.map((item): ScoredItem => {
     const structure = target?.structures.find((s) => s.displayName === item.sheet);
     const field = structure?.fields.find((f) => targetName(f) === item.field);
@@ -188,7 +191,7 @@ export function scoreProposal(
       return { item, band: 'red', score: 0, reasons: ['The target field is not in the loaded target.'], alreadyMapped: false };
     }
     const alreadyMapped = mapped.has(`${structure.id}/${field.id}`);
-    if (item.kind === 'none' || item.sources.length === 0) {
+    if (item.kind === 'none' || item.kind === 'constant' || item.kind === 'derived' || item.sources.length === 0) {
       return { item, band: 'na', score: 0, reasons: [item.rationale || 'No source proposed.'], alreadyMapped };
     }
 
@@ -197,6 +200,8 @@ export function scoreProposal(
     let exists = 0;
     let ds: SourceDataset | undefined;
     let sf: SourceField | undefined;
+    const missing: string[] = [];
+    let unknown = 0;
     for (const s of item.sources) {
       const d = datasets.find((x) => up(x.name) === up(s.table));
       const f = d?.fields.find((x) => up(sourceName(x)) === up(s.field) || up(x.displayName) === up(s.field));
@@ -205,11 +210,37 @@ export function scoreProposal(
         ds ??= d;
         sf ??= f;
       } else if (dictFields.has(`${up(s.table)}.${up(s.field)}`)) {
-        exists += 0.5;
-        reasons.push(`${s.table}.${s.field} is in the dictionary but its table is not loaded yet.`);
+        exists++;
+        reasons.push(`${s.table}.${s.field} is in the dictionary.`);
+      } else if (d || dictTables.has(up(s.table))) {
+        missing.push(`${s.table}.${s.field}`);
       } else {
-        reasons.push(`${s.table}.${s.field} is not in the loaded structure.`);
+        unknown++;
       }
+    }
+    if (missing.length > 0) {
+      return {
+        item,
+        band: 'red',
+        score: 0.2,
+        reasons: missing.map((m) => `${m} is not in that table's structure. Check the name.`),
+        alreadyMapped,
+      };
+    }
+    if (unknown > 0) {
+      // Nothing to check against yet: the model's own confidence, shown as unverified, with memory and citations.
+      let u = ({ high: 0.8, medium: 0.6, low: 0.35 } as const)[item.confidence ?? 'medium'];
+      reasons.push(`Not checked against your tables yet. Claude is ${item.confidence ?? 'unsure'}.`);
+      const approved = extras.memory?.(item);
+      if (approved) {
+        u += 0.15;
+        reasons.push(`Approved before ${approved.count} time${approved.count === 1 ? '' : 's'} (${approved.layer} memory).`);
+      }
+      if ((item.citations?.length ?? 0) > 0) u += 0.05;
+      const one = item.kind === 'direct' && item.sources.length === 1;
+      const ub: Band = u >= 0.8 && one ? 'green' : u >= 0.5 ? 'yellow' : 'red';
+      if (!one) reasons.push(`A ${item.kind} mapping is advice: you build it in Map.`);
+      return { item, band: ub, score: Math.min(1, Math.round(u * 100) / 100), reasons, alreadyMapped };
     }
     const existsShare = exists / item.sources.length;
     score += 0.35 * existsShare;

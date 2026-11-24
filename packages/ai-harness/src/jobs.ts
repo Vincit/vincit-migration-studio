@@ -129,7 +129,86 @@ export function checkProposeMapping(input: ProposeMappingInput, output: ProposeM
   return issues;
 }
 
-export type JobId = 'find-source-tables' | 'propose-mapping';
+// ---------------------------------------------------------------- fill-field-list
+
+const FillRowInput = z
+  .object({
+    /** Echoed back so every answer is matched to its row. */
+    id: z.string().min(1),
+    sheet: z.string().min(1),
+    group: z.string().optional(),
+    description: z.string().min(1),
+    importance: z.string().optional(),
+    type: z.string().optional(),
+    length: z.number().int().nonnegative().optional(),
+    decimals: z.number().int().nonnegative().optional(),
+    /** The SAP field name in the target template. */
+    field: z.string().min(1),
+  })
+  .strict();
+
+export const FillFieldListInput = z
+  .object({
+    entity: z.string().min(1),
+    system: z.string().min(1),
+    scope: z.string().optional(),
+    target: z.string().min(1),
+    fieldList: z.array(FillRowInput).min(1),
+  })
+  .strict();
+export type FillFieldListInput = z.infer<typeof FillFieldListInput>;
+
+export const FILL_KINDS = ['direct', 'combine', 'constant', 'derived', 'lookup', 'none'] as const;
+
+const FillRowOutput = z
+  .object({
+    id: z.string().min(1),
+    kind: z.enum(FILL_KINDS),
+    sources: z.array(z.object({ table: z.string().min(1), field: z.string().min(1) }).strict()),
+    confidence: z.enum(['high', 'medium', 'low']),
+    comments: z.string(),
+  })
+  .strict();
+
+export const FillFieldListOutput = z
+  .object({
+    rows: z.array(FillRowOutput).min(1),
+    tables: z.array(z.object({ table: z.string().min(1), description: z.string() }).strict()),
+    citations: z.array(Source).optional(),
+  })
+  .strict();
+export type FillFieldListOutput = z.infer<typeof FillFieldListOutput>;
+
+/**
+ * Every row answered once, direct has exactly one source, none has none, and every source table used is described.
+ * Constants and derived values may have no source; their rule goes in the comments.
+ */
+export function checkFillFieldList(input: FillFieldListInput, output: FillFieldListOutput): string[] {
+  const issues: string[] = [];
+  const ids = new Set(input.fieldList.map((r) => r.id));
+  const seen = new Set<string>();
+  const described = new Set(output.tables.map((t) => t.table.toUpperCase()));
+  for (const r of output.rows) {
+    if (!ids.has(r.id)) issues.push(`"${r.id}" is not a row of the field list.`);
+    else if (seen.has(r.id)) issues.push(`"${r.id}" is answered more than once.`);
+    seen.add(r.id);
+    if (r.kind === 'none' && r.sources.length > 0) issues.push(`"${r.id}" is kind none but names sources.`);
+    if (r.kind === 'direct' && r.sources.length !== 1) issues.push(`"${r.id}" is direct and needs exactly one source.`);
+    if ((r.kind === 'constant' || r.kind === 'derived' || r.kind === 'none') && r.comments.trim() === '') {
+      issues.push(`"${r.id}" is ${r.kind} and needs a comment that says why or how.`);
+    }
+    for (const s of r.sources) {
+      if (!described.has(s.table.toUpperCase())) issues.push(`Table ${s.table} (used by "${r.id}") is not in the tables list.`);
+    }
+  }
+  const missing = [...ids].filter((i) => !seen.has(i));
+  if (missing.length > 0) {
+    issues.push(`No answer for: ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ` and ${missing.length - 20} more` : ''}.`);
+  }
+  return issues;
+}
+
+export type JobId = 'find-source-tables' | 'propose-mapping' | 'fill-field-list';
 
 export interface JobDefinition<I = unknown, O = unknown> {
   readonly id: JobId;
@@ -184,9 +263,17 @@ const proposeMapping: JobDefinition<ProposeMappingInput, ProposeMappingOutput> =
   checks: checkProposeMapping,
 };
 
+const fillFieldList: JobDefinition<FillFieldListInput, FillFieldListOutput> = {
+  id: 'fill-field-list',
+  input: FillFieldListInput,
+  output: FillFieldListOutput,
+  checks: checkFillFieldList,
+};
+
 export const JOBS: Readonly<Record<JobId, JobDefinition<never, unknown>>> = {
   'find-source-tables': findSourceTables as unknown as JobDefinition<never, unknown>,
   'propose-mapping': proposeMapping as unknown as JobDefinition<never, unknown>,
+  'fill-field-list': fillFieldList as unknown as JobDefinition<never, unknown>,
 };
 
 export function isJobId(id: string): id is JobId {

@@ -70,7 +70,7 @@ describe('M22 confidence from evidence', () => {
     const p: Proposal = { ...proposal(), items: [{ sheet: 'Profit Center', field: 'Region', kind: 'direct', sources: [{ table: 'CEPC', field: 'NOPE' }], rationale: 'x' }] };
     const [x] = scoreProposal(s.project, p);
     expect(x!.band).toBe('red');
-    expect(x!.reasons.join(' ')).toContain('not in the loaded structure');
+    expect(x!.reasons.join(' ')).toContain("not in that table's structure");
   });
 
   it('M22-03 combine, constant and lookup are never green and cannot be applied', () => {

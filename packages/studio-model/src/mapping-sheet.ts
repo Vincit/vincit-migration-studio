@@ -124,7 +124,7 @@ export const mappingSheetRows = (
 ): Row[] => mappingSheetLines(project, proposal, scored).map((l) => l.row);
 
 const norm = (s: string): string => s.replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-const KINDS = ['direct', 'combine', 'constant', 'lookup', 'none'] as const;
+const KINDS = ['direct', 'combine', 'constant', 'derived', 'lookup', 'none'] as const;
 const list = (v: unknown): string[] =>
   String(v ?? '')
     .split(/[,;\n]/)

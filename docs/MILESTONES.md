@@ -26,6 +26,12 @@ Each milestone ends with a demo check: something you can run or see.
 | M16 ✅ | AI suggestions and conflicts | 036 | Local-model (or API-key) suggestions with confidence and origin, conflicts in the mapper and table, confidence colours on lines and capsules, hard-coded values with date suggestions, delete with undo. |
 | M17 ✅ | Structure pairing | 037 | Map starts with structures: rule and AI pair suggestions with confidence and coverage, accept or change the driver and helpers, Fields step scoped to the pair. |
 | M17+ ⏪ | Suggestions removed | – | Mapping suggestions, AI suggest, structure pairing and value suggestions were removed on `milestone/remove-suggestions` to be redesigned. Last version with them: `78677c0`. |
+| M19 | Prompt repo and CLI bridge | – | Local helper runs Claude CLI for fixed jobs only. Prompt repo versioned. Payload preview shows what is sent; structure-only allow-list enforced. App works with the helper off. |
+| M20 | Find source tables | – | Fixed Asset target in, Extract Table List out (Excel and JSON), matching the sample sheet's tables, each row citing a source. |
+| M21 | Import ECC structures | – | DD03L/DD03T/DD02T, header-only files or dumps load per table. Proposed fields verified against headers (Verified / check in SE11). |
+| M22 | Propose mapping with confidence | – | Mapping per target tab with green/yellow/red/N/A from evidence. Coverage and gaps listed. |
+| M23 | Review round trip | – | Same mapping editable in the visual mapper, the mapping table and Excel/JSON (download, edit, re-upload; a file edited in OneDrive reloads). |
+| M24 | Learning memory | – | Approved mappings written as node/edge files in two layers (customer, general). A second entity gets suggestions from them; no customer values in the general layer. |
 
 ## Decisions already made
 

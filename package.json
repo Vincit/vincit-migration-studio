@@ -17,6 +17,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "dev": "npm run dev --workspace=@mms/mapping-studio",
+    "bridge": "npm run start --workspace=@mms/cli-bridge",
     "build": "npm run build --workspace=@mms/mapping-studio",
     "e2e": "npm run test:e2e --workspace=@mms/mapping-studio",
     "e2e:container": "bash container/smoke.sh"

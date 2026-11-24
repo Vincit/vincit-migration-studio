@@ -1,11 +1,13 @@
 import { computeCompleteness, type Diagnostic } from '@mms/mapping-core';
 import type { StudioState } from './state.js';
+import { missingTables } from './table-plan.js';
 
-export const STAGES = ['sources', 'target', 'map', 'test', 'ready'] as const;
+export const STAGES = ['target', 'tables', 'sources', 'map', 'test', 'ready'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Record<Stage, string> = {
-  sources: 'Sources',
   target: 'Target',
+  tables: 'Tables',
+  sources: 'Sources',
   map: 'Map',
   test: 'Test',
   ready: 'Ready',
@@ -56,6 +58,21 @@ export function stageStatuses(
             structures.reduce((n, s) => n + s.fields.length, 0),
             'field',
           )}`,
+        };
+
+  // Tables is a helper step: it never blocks Ready, so projects made without it stay valid.
+  const plan = state.tablePlan;
+  const loadedNames = datasets.map((d) => d.name);
+  const tables: StageStatus = !plan
+    ? { state: 'notStarted', summary: 'Source tables not found yet' }
+    : plan.status === 'proposed'
+      ? {
+          state: 'attention',
+          summary: `${plural(plan.tables.length, 'table')} proposed, check the list`,
+        }
+      : {
+          state: 'complete',
+          summary: `${plural(plan.tables.length, 'table')}, ${missingTables(plan, loadedNames).length} still to load`,
         };
 
   const completeness = p.targetDefinition
@@ -113,7 +130,7 @@ export function stageStatuses(
           }
         : { state: 'inProgress', summary: 'Ready to save a snapshot' };
 
-  return { sources, target, map, test, ready };
+  return { target, tables, sources, map, test, ready };
 }
 
 export interface ReadinessItem {

@@ -16,6 +16,7 @@ import { suggestRelationships, type DatasetData } from '@mms/relationships';
 import type { TestRunResult } from '@mms/test-engine';
 import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edit.js';
 import type { Workspace } from './persistence.js';
+import type { TablePlan } from './table-plan.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -40,6 +41,8 @@ export interface StudioState {
   >;
   /** Saved snapshots, oldest first. Immutable; only their marker changes. */
   snapshots: readonly SnapshotRecord[];
+  /** Source tables the target needs (step 2 Tables). Saved with the project. */
+  tablePlan: TablePlan | undefined;
   lastRun: TestRunResult | undefined;
   /** The project changed since lastRun, so its results may be out of date. */
   runStale: boolean;
@@ -98,6 +101,9 @@ export type StudioAction =
   | { type: 'snapshotSaved'; record: SnapshotRecord }
   | { type: 'snapshotMarked'; snapshotId: string; marker: SnapshotMarker; at: string }
   | { type: 'snapshotRestored'; snapshotId: string; at: string }
+  | { type: 'tablePlanSet'; plan: TablePlan }
+  | { type: 'tablePlanAccepted' }
+  | { type: 'tablePlanCleared' }
   | { type: 'workspaceLoaded'; workspace: Workspace }
   | { type: 'rowsAttached'; imported: ImportedSource; at: string }
   | { type: 'projectReset'; id: string; name: string; businessEntity: string; at: string }
@@ -136,6 +142,7 @@ export function createStudioState(args: {
     importDiagnostics: {},
     suggestionNotes: {},
     snapshots: [],
+    tablePlan: undefined,
     lastRun: undefined,
     runStale: false,
   };
@@ -441,6 +448,17 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       return withProject(state, project, { data });
     }
 
+    case 'tablePlanSet':
+      return { ...state, tablePlan: action.plan };
+
+    case 'tablePlanAccepted':
+      return state.tablePlan
+        ? { ...state, tablePlan: { ...state.tablePlan, status: 'accepted' } }
+        : state;
+
+    case 'tablePlanCleared':
+      return { ...state, tablePlan: undefined };
+
     case 'workspaceLoaded':
       return {
         ...createStudioState({
@@ -452,6 +470,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         project: action.workspace.project,
         snapshots: action.workspace.snapshots,
         dictionary: action.workspace.dictionary,
+        tablePlan: action.workspace.tablePlan,
       };
 
     case 'rowsAttached': {

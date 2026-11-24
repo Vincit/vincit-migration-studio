@@ -341,6 +341,7 @@ describe('stage status and readiness', () => {
       'notStarted',
       'notStarted',
       'notStarted',
+      'notStarted',
     ]);
     expect(s.sources.summary).toBe('No files yet');
   });

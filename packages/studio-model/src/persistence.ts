@@ -11,12 +11,15 @@ import {
 import type { DictionaryEntry, FieldDictionary } from '@mms/file-import';
 import { z } from 'zod';
 import type { SnapshotRecord } from './snapshots.js';
+import { TablePlanSchema, type TablePlan } from './table-plan.js';
 
 /** Everything that is saved: the draft, its snapshots and the field dictionary. Row data is never saved. */
 export interface Workspace {
   project: Project;
   snapshots: SnapshotRecord[];
   dictionary: FieldDictionary | undefined;
+  /** Optional: projects saved before the Tables step load without it. */
+  tablePlan?: TablePlan | undefined;
   savedAt: string;
 }
 
@@ -77,6 +80,7 @@ export function encodeWorkspace(ws: Workspace): string {
         ...(ws.dictionary
           ? { dictionary: ws.dictionary.entries.map((e) => DictionaryEntrySchema.parse(e)) }
           : {}),
+        ...(ws.tablePlan ? { tablePlan: TablePlanSchema.parse(ws.tablePlan) } : {}),
       },
       null,
       2,
@@ -144,6 +148,13 @@ export function decodeWorkspace(text: string): Result<Workspace> {
       );
     dictionary = { entries: d.data as DictionaryEntry[] };
   }
+  let tablePlan: TablePlan | undefined;
+  if (env['tablePlan'] !== undefined) {
+    const t = TablePlanSchema.safeParse(env['tablePlan']);
+    if (!t.success)
+      return fail('WORKSPACE_TABLEPLAN_INVALID', 'The table list in the project file is not valid.');
+    tablePlan = t.data;
+  }
   const savedAt = IsoDateTimeSchema.safeParse(env['savedAt']);
   return {
     ok: true,
@@ -151,6 +162,7 @@ export function decodeWorkspace(text: string): Result<Workspace> {
       project: project.value,
       snapshots,
       dictionary,
+      ...(tablePlan ? { tablePlan } : {}),
       savedAt: savedAt.success ? savedAt.data : project.value.updatedAt,
     },
   };

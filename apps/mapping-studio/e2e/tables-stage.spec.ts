@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+import { csv, goToStage, loadSmallTarget, openApp } from './helpers';
+
+const LIST = csv(
+  'ECC_Extract_Table_List.csv',
+  [
+    'Order,Category,ECC Table,Description,Key Fields,Fields to Extract (SE16N),Suggested Selection,Join To,Mapping Sheets Used',
+    '1,Master,CEPC,Profit center master,"MANDT, PRCTR","PRCTR, KOKRS, DATAB",Active only,CEPCT,Profit Center',
+    '2,Master,CEPC_BUKRS,Company codes of profit center,"PRCTR","PRCTR, BUKRS",,CEPC,Company Codes',
+  ].join('\n'),
+);
+
+test.describe('Tables stage (M20)', () => {
+  test('the new order is Target, Tables, Sources, Map, Test, Ready', async ({ page }) => {
+    await openApp(page);
+    const labels = await page.locator('nav[aria-label="Stages"] button').allInnerTexts();
+    expect(labels.map((l) => l.split('\n')[0])).toEqual([
+      '1. Target',
+      '2. Tables',
+      '3. Sources',
+      '4. Map',
+      '5. Test',
+      '6. Ready',
+    ]);
+  });
+
+  test('without a target the stage asks for one', async ({ page }) => {
+    await openApp(page);
+    await goToStage(page, 'tables');
+    await expect(page.getByTestId('tables-needs-target')).toBeVisible();
+  });
+
+  test('a table list can be uploaded on screen, accepted and downloaded; the bridge being off is explained', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await expect(page.getByTestId('bridge-off')).toBeVisible();
+    await expect(page.getByTestId('tables-run')).toBeDisabled();
+    await expect(page.getByTestId('tables-file-input-zone')).toBeVisible();
+
+    await page.getByTestId('tables-file-input').setInputFiles(LIST);
+    const list = page.getByTestId('tables-list');
+    await expect(list).toContainText('CEPC_BUKRS');
+    await expect(page.getByTestId('stage-tables-summary')).toContainText('2 tables proposed');
+
+    await page.getByTestId('tables-accept').click();
+    await expect(page.getByTestId('stage-tables-summary')).toContainText('2 tables, 2 still to load');
+    await expect(page.getByTestId('tables-missing')).toContainText('CEPC, CEPC_BUKRS');
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('tables-download-xlsx').click();
+    expect((await download).suggestedFilename()).toBe('ECC_Extract_Table_List.xlsx');
+  });
+
+  test('a file without a Table column is refused with a message', async ({ page }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('tables-file-input').setInputFiles(csv('bad.csv', 'Foo,Bar\n1,2'));
+    await expect(page.getByTestId('tables-message')).toContainText('Table');
+  });
+});

@@ -1,0 +1,37 @@
+import type { FindTablesRequest } from '@mms/studio-model';
+
+/** The local CLI bridge (apps/cli-bridge). Optional: when it is not running the app says so and uploads still work. */
+const BASE: string =
+  (import.meta as { env?: Record<string, string | undefined> }).env?.['VITE_BRIDGE_URL'] ??
+  'http://127.0.0.1:5174';
+
+export type BridgePreview = { ok: true; payloadJson: string; prompt: string };
+export type BridgeRun =
+  | { status: 'ok' | 'needs-review'; output: unknown; issues: string[]; attempts: number }
+  | { status: 'refused'; error: string };
+
+async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  const json = (await res.json()) as T & { error?: string };
+  if (!res.ok && res.status !== 422) throw new Error(json.error ?? `Bridge error ${res.status}.`);
+  return json;
+}
+
+export async function bridgeAvailable(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/health`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export const previewFindTables = (req: FindTablesRequest): Promise<BridgePreview | { ok: false; error: string }> =>
+  post('/jobs/find-source-tables/preview', req);
+
+export const runFindTables = (req: FindTablesRequest, signal?: AbortSignal): Promise<BridgeRun> =>
+  post('/jobs/find-source-tables/run', req, signal);

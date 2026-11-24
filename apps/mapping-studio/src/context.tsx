@@ -116,6 +116,10 @@ function initialState(initial?: Workspace): { state: StudioState; startup: Store
 /** Saves the project text somewhere other than this browser's single slot (a workspace object folder). */
 export type Persist = (text: string) => Promise<{ ok: true } | { ok: false; message: string }>;
 
+/** New order starts at Target; the classic single-project mode (?legacy=1) keeps starting at Sources. */
+const defaultStage = (): Stage =>
+  new URLSearchParams(window.location.search).has('legacy') ? 'sources' : 'target';
+
 export function StudioProvider({
   children,
   initial,
@@ -133,7 +137,7 @@ export function StudioProvider({
 }) {
   const [boot] = useState(() => initialState(initial));
   const [state, dispatch] = useReducer(reduce, boot.state);
-  const [stage, setStage] = useState<Stage>(initialStage ?? 'sources');
+  const [stage, setStage] = useState<Stage>(initialStage ?? defaultStage());
   const [startup, setStartup] = useState<Stored>(boot.startup);
   const [lastOutput, setLastOutput] = useState<LocalRunResult | undefined>();
   const [deleted, setDeleted] = useState<{ before: Project; message: string } | undefined>();
@@ -238,12 +242,14 @@ export function StudioProvider({
     project: state.project,
     snapshots: state.snapshots,
     dictionary: state.dictionary,
+    tablePlan: state.tablePlan,
   });
   useEffect(() => {
     latest.current = {
       project: state.project,
       snapshots: state.snapshots,
       dictionary: state.dictionary,
+      tablePlan: state.tablePlan,
     };
   });
   // Back to the customer saves a change that the delay has not saved yet, and waits for it.
@@ -257,6 +263,7 @@ export function StudioProvider({
           project: l.project,
           snapshots: [...l.snapshots],
           dictionary: l.dictionary,
+          tablePlan: l.tablePlan,
           savedAt: nowIso(),
         }),
       );
@@ -276,6 +283,7 @@ export function StudioProvider({
         project: state.project,
         snapshots: [...state.snapshots],
         dictionary: state.dictionary,
+        tablePlan: state.tablePlan,
         savedAt: at,
       });
       if (persist) {
@@ -308,7 +316,7 @@ export function StudioProvider({
     }, 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.project, state.snapshots, state.dictionary]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan]);
 
   const newProject = useCallback(() => {
     clearStored();
@@ -321,7 +329,7 @@ export function StudioProvider({
     });
     setLastOutput(undefined);
     setStartup({ kind: 'none' });
-    setStage('sources');
+    setStage(defaultStage());
   }, []);
 
   const openLibraryProject = useCallback((id: string): string | undefined => {
@@ -334,7 +342,7 @@ export function StudioProvider({
     dispatch({ type: 'workspaceLoaded', workspace: r.workspace });
     setLastOutput(undefined);
     setStartup({ kind: 'ok', workspace: r.workspace });
-    setStage('sources');
+    setStage(defaultStage());
     return undefined;
   }, []);
 
@@ -343,6 +351,7 @@ export function StudioProvider({
       project: state.project,
       snapshots: [...state.snapshots],
       dictionary: state.dictionary,
+      tablePlan: state.tablePlan,
       savedAt: nowIso(),
     });
     downloadFile(
@@ -350,7 +359,7 @@ export function StudioProvider({
       text,
       MIME['json']!,
     );
-  }, [state.project, state.snapshots, state.dictionary]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan]);
 
   const openProjectFile = useCallback(async (file: File): Promise<string | undefined> => {
     const r = decodeWorkspace(await file.text());

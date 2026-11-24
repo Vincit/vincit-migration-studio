@@ -96,6 +96,7 @@ describe('M7 the screen runs on pure, tested functions', () => {
       'notStarted',
       'notStarted',
       'notStarted',
+      'notStarted',
     ]);
     const s = start();
     const st = stageStatuses(s, preflight(s.project, { routines: registry }));

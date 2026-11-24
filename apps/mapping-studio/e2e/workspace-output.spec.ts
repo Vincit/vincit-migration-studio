@@ -39,6 +39,7 @@ async function openObject(page: Page): Promise<void> {
 /** Small clean data, mapped, tested and approved, inside the open business object. */
 async function approvedObject(page: Page): Promise<void> {
   await openObject(page);
+  await page.getByTestId('stage-sources').click(); // the new order opens on Target
   await page.getByTestId('source-files-input').setInputFiles([
     {
       name: 'CEPC.csv',

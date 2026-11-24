@@ -18,7 +18,7 @@ export async function openApp(page: Page): Promise<void> {
 
 export async function goToStage(
   page: Page,
-  stage: 'sources' | 'target' | 'map' | 'test' | 'ready',
+  stage: 'sources' | 'target' | 'tables' | 'map' | 'test' | 'ready',
 ): Promise<void> {
   await page.getByTestId(`stage-${stage}`).click();
 }
@@ -65,6 +65,7 @@ export const BUKRS_SMALL = csv(
 );
 
 export async function addSmallSources(page: Page): Promise<void> {
+  await page.getByTestId('stage-sources').click(); // the new order opens on Target
   await page.getByTestId('source-files-input').setInputFiles([CEPC_SMALL, BUKRS_SMALL]);
   await expect(page.getByTestId('dataset-CEPC')).toBeVisible();
   await expect(page.getByTestId('dataset-CEPC_BUKRS')).toBeVisible();

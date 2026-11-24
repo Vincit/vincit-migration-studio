@@ -46,7 +46,86 @@ const SourceTable = z
 export const FindSourceTablesOutput = z.object({ tables: z.array(SourceTable).min(1) }).strict();
 export type FindSourceTablesOutput = z.infer<typeof FindSourceTablesOutput>;
 
-export type JobId = 'find-source-tables';
+// ---------------------------------------------------------------- propose-mapping
+
+const SourceField = z
+  .object({
+    name: z.string().min(1),
+    description: z.string().optional(),
+    type: z.string().optional(),
+    length: z.number().int().nonnegative().optional(),
+    isKey: z.boolean().optional(),
+  })
+  .strict();
+
+const SourceTableInput = z
+  .object({
+    table: z.string().min(1),
+    description: z.string().optional(),
+    usedBy: z.array(z.string()).optional(),
+    fields: z.array(SourceField).min(1),
+  })
+  .strict();
+
+export const ProposeMappingInput = z
+  .object({
+    entity: z.string().min(1),
+    system: z.string().min(1),
+    target: z.object({ name: z.string().min(1), sheets: z.array(TargetSheet).min(1) }).strict(),
+    sourceTables: z.array(SourceTableInput).min(1),
+  })
+  .strict();
+export type ProposeMappingInput = z.infer<typeof ProposeMappingInput>;
+
+export const PROPOSAL_KINDS = ['direct', 'combine', 'constant', 'lookup', 'none'] as const;
+
+const ProposalItem = z
+  .object({
+    sheet: z.string().min(1),
+    field: z.string().min(1),
+    kind: z.enum(PROPOSAL_KINDS),
+    sources: z.array(z.object({ table: z.string().min(1), field: z.string().min(1) }).strict()),
+    rationale: z.string(),
+    note: z.string().optional(),
+    citations: z.array(Source).optional(),
+  })
+  .strict();
+
+export const ProposeMappingOutput = z.object({ items: z.array(ProposalItem).min(1) }).strict();
+export type ProposeMappingOutput = z.infer<typeof ProposeMappingOutput>;
+
+/**
+ * Every target field is answered exactly once, every named source exists in the structure that was sent,
+ * "none" has no sources, and "direct" has exactly one.
+ */
+export function checkProposeMapping(input: ProposeMappingInput, output: ProposeMappingOutput): string[] {
+  const issues: string[] = [];
+  const targets = new Set(input.target.sheets.flatMap((s) => s.fields.map((f) => `${s.name}.${f.name}`)));
+  const sources = new Set(
+    input.sourceTables.flatMap((t) => t.fields.map((f) => `${t.table}.${f.name}`.toUpperCase())),
+  );
+  const seen = new Set<string>();
+  for (const i of output.items) {
+    const key = `${i.sheet}.${i.field}`;
+    if (!targets.has(key)) issues.push(`"${key}" is not a target field.`);
+    else if (seen.has(key)) issues.push(`"${key}" is answered more than once.`);
+    seen.add(key);
+    if (i.kind === 'none' && i.sources.length > 0) issues.push(`"${key}" is kind none but names sources.`);
+    if (i.kind === 'direct' && i.sources.length !== 1) issues.push(`"${key}" is direct and needs exactly one source.`);
+    for (const s of i.sources) {
+      if (!sources.has(`${s.table}.${s.field}`.toUpperCase())) {
+        issues.push(`"${key}" names ${s.table}.${s.field}, which is not in the source structure.`);
+      }
+    }
+  }
+  const missing = [...targets].filter((t) => !seen.has(t));
+  if (missing.length > 0) {
+    issues.push(`No answer for: ${missing.slice(0, 20).join(', ')}${missing.length > 20 ? ` and ${missing.length - 20} more` : ''}.`);
+  }
+  return issues;
+}
+
+export type JobId = 'find-source-tables' | 'propose-mapping';
 
 export interface JobDefinition<I = unknown, O = unknown> {
   readonly id: JobId;
@@ -88,8 +167,16 @@ const findSourceTables: JobDefinition<FindSourceTablesInput, FindSourceTablesOut
   checks: checkFindSourceTables,
 };
 
+const proposeMapping: JobDefinition<ProposeMappingInput, ProposeMappingOutput> = {
+  id: 'propose-mapping',
+  input: ProposeMappingInput,
+  output: ProposeMappingOutput,
+  checks: checkProposeMapping,
+};
+
 export const JOBS: Readonly<Record<JobId, JobDefinition<never, unknown>>> = {
   'find-source-tables': findSourceTables as unknown as JobDefinition<never, unknown>,
+  'propose-mapping': proposeMapping as unknown as JobDefinition<never, unknown>,
 };
 
 export function isJobId(id: string): id is JobId {

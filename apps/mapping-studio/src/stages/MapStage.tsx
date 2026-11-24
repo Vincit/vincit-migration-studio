@@ -26,6 +26,7 @@ import { useOptionalWorkspace } from '../workspace';
 import { MappingEditor } from '../editor/MappingEditor';
 import { MappingTable } from './MappingTable';
 import { AiMappingPanel } from './AiMappingPanel';
+import { ProposalPanel } from './ProposalPanel';
 import { StructuresOverview } from './StructuresOverview';
 import { UndoBar } from './UndoBar';
 import { StructureSettings } from './StructureSettings';
@@ -163,6 +164,7 @@ export function MapStage() {
       </div>
 
       <UndoBar />
+      <ProposalPanel />
       <AiMappingPanel />
       <StructuresOverview />
       {openObject && (

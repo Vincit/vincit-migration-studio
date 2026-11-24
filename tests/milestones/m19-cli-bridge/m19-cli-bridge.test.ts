@@ -169,7 +169,7 @@ describe('M19 bridge server', () => {
   it('M19-10 health lists the fixed jobs', async () => {
     const port = await start();
     const res = await fetch(`http://127.0.0.1:${port}/health`);
-    expect(await res.json()).toEqual({ ok: true, jobs: ['find-source-tables'] });
+    expect(await res.json()).toEqual({ ok: true, jobs: ['find-source-tables', 'propose-mapping'] });
   });
 
   it('M19-11 preview and run work through HTTP', async () => {

@@ -1,0 +1,59 @@
+import { expect, test } from '@playwright/test';
+import { addSmallSources, goToStage, loadSmallTarget, openApp } from './helpers';
+
+const PROPOSAL = {
+  origin: 'upload',
+  createdAt: '2026-11-24T10:00:00.000Z',
+  items: [
+    { sheet: 'Profit Center', field: 'Profit Center', kind: 'direct', sources: [{ table: 'CEPC', field: 'Profit Center' }], rationale: 'Same meaning.' },
+    { sheet: 'Profit Center', field: 'Region', kind: 'direct', sources: [{ table: 'CEPC', field: 'Country' }], rationale: 'Country is close.' },
+    { sheet: 'Profit Center', field: 'Language', kind: 'none', sources: [], rationale: 'No language in the source.' },
+    { sheet: 'Company Codes', field: 'Company Code', kind: 'direct', sources: [{ table: 'CEPC_BUKRS', field: 'Company Code' }], rationale: 'Same meaning.' },
+  ],
+};
+const file = (name: string, body: unknown) => ({
+  name,
+  mimeType: 'application/json',
+  buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)),
+});
+
+test.describe('Proposed mapping (M22)', () => {
+  test('without target and sources the panel asks for them', async ({ page }) => {
+    await openApp(page);
+    await goToStage(page, 'map');
+    await expect(page.getByText('Load a target structure first')).toBeVisible();
+  });
+
+  test('a proposal can be uploaded on screen; bands are counted; green is applied for review, then approved', async ({ page }) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+    await expect(page.getByTestId('proposal-bridge-off')).toBeVisible();
+    await expect(page.getByTestId('proposal-run')).toBeDisabled();
+
+    await page.getByTestId('proposal-file-input').setInputFiles(file('proposal.json', PROPOSAL));
+    await expect(page.getByTestId('proposal-summary')).toBeVisible();
+    await expect(page.getByTestId('count-green')).toContainText('2');
+    await expect(page.getByTestId('count-na')).toContainText('1');
+
+    await expect(page.getByTestId('stage-map-summary')).toContainText('0 of 6 fields mapped');
+    await page.getByTestId('apply-green').click();
+    await expect(page.getByTestId('stage-map-summary')).toContainText('2 of 6 fields mapped');
+    await page.getByTestId('approve-green').click();
+    await expect(page.getByTestId('stage-map-summary')).toContainText('2 of 6 fields mapped');
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('proposal-download').click();
+    expect((await download).suggestedFilename()).toBe('mapping-proposal.json');
+  });
+
+  test('a broken proposal file is refused with a message', async ({ page }) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+    await page.getByTestId('proposal-file-input').setInputFiles(file('bad.json', '{nope'));
+    await expect(page.getByTestId('proposal-message')).toContainText('not valid JSON');
+  });
+});

@@ -1,4 +1,4 @@
-import type { FindTablesRequest } from '@mms/studio-model';
+import type { FindTablesRequest, ProposeRequest } from '@mms/studio-model';
 
 /** The local CLI bridge (apps/cli-bridge). Optional: when it is not running the app says so and uploads still work. */
 const BASE: string =
@@ -35,3 +35,10 @@ export const previewFindTables = (req: FindTablesRequest): Promise<BridgePreview
 
 export const runFindTables = (req: FindTablesRequest, signal?: AbortSignal): Promise<BridgeRun> =>
   post('/jobs/find-source-tables/run', req, signal);
+
+export const previewProposeMapping = (
+  req: ProposeRequest,
+): Promise<BridgePreview | { ok: false; error: string }> => post('/jobs/propose-mapping/preview', req);
+
+export const runProposeMapping = (req: ProposeRequest, signal?: AbortSignal): Promise<BridgeRun> =>
+  post('/jobs/propose-mapping/run', req, signal);

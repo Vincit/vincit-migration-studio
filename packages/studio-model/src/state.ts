@@ -17,6 +17,7 @@ import type { TestRunResult } from '@mms/test-engine';
 import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edit.js';
 import type { Workspace } from './persistence.js';
 import type { TablePlan } from './table-plan.js';
+import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal } from './proposal.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -43,6 +44,8 @@ export interface StudioState {
   snapshots: readonly SnapshotRecord[];
   /** Source tables the target needs (step 2 Tables). Saved with the project. */
   tablePlan: TablePlan | undefined;
+  /** Proposed mapping (step 4 Map). Advice only until applied. Saved with the project. */
+  proposal: Proposal | undefined;
   lastRun: TestRunResult | undefined;
   /** The project changed since lastRun, so its results may be out of date. */
   runStale: boolean;
@@ -104,6 +107,11 @@ export type StudioAction =
   | { type: 'tablePlanSet'; plan: TablePlan }
   | { type: 'tablePlanAccepted' }
   | { type: 'tablePlanCleared' }
+  | { type: 'proposalSet'; proposal: Proposal }
+  | { type: 'proposalCleared' }
+  /** Turns the direct proposals in these bands into "needs review" mappings. */
+  | { type: 'proposalApplied'; bands: readonly Band[]; at: string }
+  | { type: 'proposalApproved'; bands: readonly Band[]; at: string }
   | { type: 'workspaceLoaded'; workspace: Workspace }
   | { type: 'rowsAttached'; imported: ImportedSource; at: string }
   | { type: 'projectReset'; id: string; name: string; businessEntity: string; at: string }
@@ -143,6 +151,7 @@ export function createStudioState(args: {
     suggestionNotes: {},
     snapshots: [],
     tablePlan: undefined,
+    proposal: undefined,
     lastRun: undefined,
     runStale: false,
   };
@@ -459,6 +468,32 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
     case 'tablePlanCleared':
       return { ...state, tablePlan: undefined };
 
+    case 'proposalSet':
+      return { ...state, proposal: action.proposal };
+
+    case 'proposalCleared':
+      return { ...state, proposal: undefined };
+
+    case 'proposalApplied': {
+      if (!state.proposal) return state;
+      const scored = scoreProposal(state.project, state.proposal, {
+        plan: state.tablePlan,
+        dictionary: state.dictionary,
+      });
+      const r = applyProposal(state.project, scored, action.bands, action.at);
+      return r.applied === 0 ? state : withProject(state, r.project);
+    }
+
+    case 'proposalApproved': {
+      if (!state.proposal) return state;
+      const scored = scoreProposal(state.project, state.proposal, {
+        plan: state.tablePlan,
+        dictionary: state.dictionary,
+      });
+      const r = approveProposal(state.project, scored, action.bands, action.at);
+      return r.approved === 0 ? state : withProject(state, r.project);
+    }
+
     case 'workspaceLoaded':
       return {
         ...createStudioState({
@@ -471,6 +506,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         snapshots: action.workspace.snapshots,
         dictionary: action.workspace.dictionary,
         tablePlan: action.workspace.tablePlan,
+        proposal: action.workspace.proposal,
       };
 
     case 'rowsAttached': {

@@ -243,6 +243,7 @@ export function StudioProvider({
     snapshots: state.snapshots,
     dictionary: state.dictionary,
     tablePlan: state.tablePlan,
+    proposal: state.proposal,
   });
   useEffect(() => {
     latest.current = {
@@ -250,6 +251,7 @@ export function StudioProvider({
       snapshots: state.snapshots,
       dictionary: state.dictionary,
       tablePlan: state.tablePlan,
+      proposal: state.proposal,
     };
   });
   // Back to the customer saves a change that the delay has not saved yet, and waits for it.
@@ -264,6 +266,7 @@ export function StudioProvider({
           snapshots: [...l.snapshots],
           dictionary: l.dictionary,
           tablePlan: l.tablePlan,
+          proposal: l.proposal,
           savedAt: nowIso(),
         }),
       );
@@ -284,6 +287,7 @@ export function StudioProvider({
         snapshots: [...state.snapshots],
         dictionary: state.dictionary,
         tablePlan: state.tablePlan,
+        proposal: state.proposal,
         savedAt: at,
       });
       if (persist) {
@@ -316,7 +320,7 @@ export function StudioProvider({
     }, 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.project, state.snapshots, state.dictionary, state.tablePlan]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal]);
 
   const newProject = useCallback(() => {
     clearStored();
@@ -352,6 +356,7 @@ export function StudioProvider({
       snapshots: [...state.snapshots],
       dictionary: state.dictionary,
       tablePlan: state.tablePlan,
+      proposal: state.proposal,
       savedAt: nowIso(),
     });
     downloadFile(
@@ -359,7 +364,7 @@ export function StudioProvider({
       text,
       MIME['json']!,
     );
-  }, [state.project, state.snapshots, state.dictionary, state.tablePlan]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal]);
 
   const openProjectFile = useCallback(async (file: File): Promise<string | undefined> => {
     const r = decodeWorkspace(await file.text());

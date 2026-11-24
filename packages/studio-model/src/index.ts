@@ -12,3 +12,4 @@ export * from './summary.js';
 export * from './conflicts.js';
 export * from './pairing.js';
 export * from './table-plan.js';
+export * from './table-verify.js';

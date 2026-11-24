@@ -62,3 +62,32 @@ test.describe('Tables stage (M20)', () => {
     await expect(page.getByTestId('tables-message')).toContainText('Table');
   });
 });
+
+test.describe('Import structures (M21)', () => {
+  test('Sources lists the tables to load; a header-only file counts as loaded and verifies fields; descriptions can be added', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('tables-file-input').setInputFiles(LIST);
+    await page.getByTestId('tables-accept').click();
+    await expect(page.getByTestId('check-CEPC')).toHaveText('Check in SE11');
+
+    await goToStage(page, 'sources');
+    await expect(page.getByTestId('table-check-CEPC')).toContainText('not loaded');
+    await page
+      .getByTestId('tables-files-input')
+      .setInputFiles(csv('CEPC.csv', 'PRCTR,KOKRS,DATAB,EXTRA\n'));
+    await expect(page.getByTestId('table-check-CEPC')).toContainText('loaded, 3 fields verified');
+    await expect(page.getByTestId('table-check-CEPC_BUKRS')).toContainText('not loaded');
+
+    await page
+      .getByTestId('descriptions-input')
+      .setInputFiles(csv('DD03T.csv', 'TABNAME,FIELDNAME,DDTEXT\nCEPC,PRCTR,Profit center'));
+    await expect(page.getByText('Added descriptions to 0 tables and 1 fields.')).toBeVisible();
+
+    await goToStage(page, 'tables');
+    await expect(page.getByTestId('check-CEPC')).toHaveText('Verified (3)');
+  });
+});

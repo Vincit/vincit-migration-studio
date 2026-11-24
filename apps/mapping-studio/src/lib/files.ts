@@ -1,6 +1,8 @@
 import {
   importCsv,
   importFieldDictionary,
+  importTextDictionary,
+  type TextDictionary,
   importXlsx,
   type FieldDictionary,
   type ImportedSource,
@@ -95,4 +97,12 @@ export async function readTablePlanFile(
     if (plan.ok) return plan;
   }
   return { ok: false, error: `"${file.name}" has no sheet with a Table column.` };
+}
+
+/** Reads a DD02T / DD03T description export. */
+export async function readTextDictionaryFile(
+  file: File,
+): Promise<{ texts: TextDictionary } | { error: string }> {
+  const r = importTextDictionary(await file.text());
+  return r.ok ? { texts: r.value } : { error: `"${file.name}": ${r.message}` };
 }

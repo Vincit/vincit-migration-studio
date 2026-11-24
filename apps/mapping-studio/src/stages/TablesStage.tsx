@@ -16,6 +16,7 @@ import {
   missingTables,
   tablePlanFromClaude,
   tablePlanToRows,
+  verifyTablePlan,
 } from '@mms/studio-model';
 import { useEffect, useState } from 'react';
 import { Section } from '../components/common';
@@ -155,6 +156,7 @@ export function TablesStage() {
 
   const loaded = state.project.sourceDefinitions.flatMap((d) => d.datasets.map((x) => x.name));
   const missing = plan ? missingTables(plan, loaded) : [];
+  const checks = plan ? verifyTablePlan(plan, state.project, state.dictionary) : [];
 
   return (
     <>
@@ -283,6 +285,7 @@ export function TablesStage() {
                   <th align="left">Description</th>
                   <th align="left">Key fields</th>
                   <th align="left">Fields</th>
+                  <th align="left">Check</th>
                   <th align="left">Used by</th>
                   <th align="left">Source</th>
                 </tr>
@@ -296,6 +299,15 @@ export function TablesStage() {
                     <td>{t.description}</td>
                     <td>{t.keyFields.join(', ')}</td>
                     <td>{t.fieldsToExtract.length}</td>
+                    <td data-testid={`check-${t.table}`}>
+                      {(() => {
+                        const c = checks.find((x) => x.table === t.table);
+                        if (!c || c.structure === 'none') return 'Check in SE11';
+                        return c.missing.length > 0
+                          ? `${c.verified.length} verified, not in table: ${c.missing.join(', ')}`
+                          : `Verified (${c.verified.length})`;
+                      })()}
+                    </td>
                     <td>{t.usedBy.join(', ')}</td>
                     <td>
                       {t.sources.length === 0

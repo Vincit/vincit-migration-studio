@@ -15,10 +15,22 @@ import {
 import type { Diagnostic, Relationship } from '@mms/mapping-core';
 import { useState } from 'react';
 import { FileButton, Notices, Section, SeverityBadge } from '../components/common';
-import { datasetsWithoutData } from '@mms/studio-model';
+import {
+  applyDescriptions,
+  datasetsWithoutData,
+  descriptionEditsFromTexts,
+  verifyTablePlan,
+} from '@mms/studio-model';
+import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
 import { useOptionalWorkspace } from '../workspace';
-import { notice, readDictionaryFile, readSourceFiles, type Notice } from '../lib/files';
+import {
+  notice,
+  readDictionaryFile,
+  readSourceFiles,
+  readTextDictionaryFile,
+  type Notice,
+} from '../lib/files';
 
 const useStyles = makeStyles({
   card: {
@@ -81,6 +93,33 @@ export function SourcesStage() {
     else send({ type: 'dictionaryLoaded', dictionary: r.dictionary, diagnostics: r.diagnostics });
   };
 
+  const addDescriptions = async (files: File[]) => {
+    const r = await readTextDictionaryFile(files[0]!);
+    if ('error' in r) {
+      setNotices((cur) => [...cur, notice('error', r.error)]);
+      return;
+    }
+    const { edits, tables, fields } = descriptionEditsFromTexts(state.project, r.texts);
+    if (tables + fields === 0) {
+      setNotices((cur) => [
+        ...cur,
+        notice('warning', 'No loaded table or field matches these descriptions. Load the tables first, then add them again.'),
+      ]);
+      return;
+    }
+    send({
+      type: 'projectEdited',
+      project: applyDescriptions(state.project, edits, new Date().toISOString()),
+    });
+    setNotices((cur) => [
+      ...cur,
+      notice('info', `Added descriptions to ${tables} tables and ${fields} fields.`),
+    ]);
+  };
+
+  const plan = state.tablePlan;
+  const checks = plan ? verifyTablePlan(plan, state.project, state.dictionary) : [];
+
   const datasetName = (id: string): string =>
     sources.flatMap((x) => x.datasets).find((d) => d.id === id)?.name ?? id;
   const fieldName = (id: string): string =>
@@ -91,6 +130,39 @@ export function SourcesStage() {
 
   return (
     <>
+      {plan && (
+        <Section
+          title={`Tables to load (${checks.filter((c) => c.loaded).length} of ${checks.length} loaded)`}
+          hint="From the table list. Give a table as an empty file with only its column headers, or with data. Empty files are enough to start mapping."
+        >
+          <UploadZone
+            label="Add table files"
+            expects="One .csv or .xlsx file per table, named after the table (for example ANLA.csv). Header-only files are fine."
+            accept=".csv,.xlsx"
+            multiple
+            onFiles={(f) => void addFiles(f)}
+            testId="tables-files-input"
+          />
+          <UploadZone
+            label="Add table and field descriptions"
+            expects="Optional. SAP DD02T or DD03T export (.csv) with TABNAME, FIELDNAME and DDTEXT. Names and texts only."
+            accept=".csv"
+            onFiles={(f) => void addDescriptions(f)}
+            testId="descriptions-input"
+          />
+          <ul data-testid="tables-checklist">
+            {checks.map((c) => (
+              <li key={c.table} data-testid={`table-check-${c.table}`}>
+                <strong>{c.table}</strong>{' '}
+                {c.loaded ? 'loaded' : 'not loaded'}
+                {c.structure === 'none'
+                  ? ', fields not checked yet (check in SE11)'
+                  : `, ${c.verified.length} fields verified${c.missing.length > 0 ? `, not in the table: ${c.missing.join(', ')}` : ''}`}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section
         title="Source files"
         hint="Add the CSV or Excel files you migrate from. An optional field dictionary adds technical names, types and keys."

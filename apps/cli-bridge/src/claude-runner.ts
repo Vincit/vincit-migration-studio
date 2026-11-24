@@ -13,7 +13,7 @@ export interface ClaudeRunnerOptions {
  */
 export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
   const command = options.command ?? 'claude';
-  const timeoutMs = options.timeoutMs ?? 5 * 60_000;
+  const timeoutMs = options.timeoutMs ?? 15 * 60_000;
   return (prompt) =>
     new Promise((resolve, reject) => {
       const child = spawn(

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addSmallSources, goToStage, loadSmallTarget, openApp } from './helpers';
+import { addSmallSources, csv, goToStage, loadSmallTarget, openApp } from './helpers';
 
 const PROPOSAL = {
   origin: 'upload',
@@ -15,6 +15,11 @@ const file = (name: string, body: unknown) => ({
   name,
   mimeType: 'application/json',
   buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)),
+});
+
+/** The tests assume the Claude bridge is off, whatever runs on this machine. */
+test.beforeEach(async ({ page }) => {
+  await page.route(/:5174\//, (route) => route.abort());
 });
 
 test.describe('Proposed mapping (M22)', () => {
@@ -55,5 +60,44 @@ test.describe('Proposed mapping (M22)', () => {
     await goToStage(page, 'map');
     await page.getByTestId('proposal-file-input').setInputFiles(file('bad.json', '{nope'));
     await expect(page.getByTestId('proposal-message')).toContainText('not valid JSON');
+  });
+});
+
+test.describe('Mapping sheet in Excel (M23)', () => {
+  const SHEET = [
+    'Sheet Name,Group Name,Field Description,Importance,Type,Length,Decimal,Target Field,Table,Field,Kind,Note,Confidence,Rationale',
+    'Profit Center,,Profit Center,mandatory,Text,10,,Profit Center,CEPC,Profit Center,,,,',
+    'Profit Center,,Region,,Text,,,Region,CEPC,Country,,,,',
+    'Profit Center,,Language,,Text,,,Language,,,,,,',
+    'Company Codes,,Company Code,mandatory,Text,4,,Company Code,CEPC_BUKRS,Company Code,,,,',
+    'Company Codes,,Bogus,,Text,,,Bogus,CEPC,Country,,,,',
+  ].join('\n');
+
+  test('the mapping sheet downloads as Excel, and a filled copy uploads back and is applied', async ({ page }) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+
+    const download = page.waitForEvent('download');
+    await page.getByTestId('sheet-download').click();
+    expect((await download).suggestedFilename()).toBe('Mapping_Sheet.xlsx');
+
+    await page.getByTestId('proposal-file-input').setInputFiles(csv('Mapping_Sheet.csv', SHEET));
+    await expect(page.getByTestId('proposal-message')).toContainText('Read 3 mapped fields');
+    await expect(page.getByTestId('sheet-warnings')).toContainText('Bogus');
+
+    await expect(page.getByTestId('stage-map-summary')).toContainText('0 of 6 fields mapped');
+    await page.getByTestId('apply-all-reviewed').click();
+    await expect(page.getByTestId('stage-map-summary')).toContainText('3 of 6 fields mapped');
+  });
+
+  test('a file that is not a mapping sheet is refused', async ({ page }) => {
+    await openApp(page);
+    await addSmallSources(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'map');
+    await page.getByTestId('proposal-file-input').setInputFiles(csv('x.csv', 'Foo,Bar\n1,2'));
+    await expect(page.getByTestId('proposal-message')).toContainText('Sheet Name');
   });
 });

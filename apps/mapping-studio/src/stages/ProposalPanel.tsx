@@ -7,10 +7,15 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
+import { toXlsx, type XlsxSheet } from '@mms/file-export';
 import {
+  MAPPING_SHEET_COLUMNS,
+  MAPPING_SHEET_HELP,
+  TABLE_PLAN_COLUMNS,
   buildProposeRequest,
-  parseProposalJson,
+  mappingSheetRows,
   proposalCounts,
+  tablePlanToRows,
   proposalFromClaude,
   scoreProposal,
   type Band,
@@ -21,6 +26,7 @@ import { Section } from '../components/common';
 import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
+import { readMappingSheetFile } from '../lib/files';
 import { MIME, downloadFile } from '../lib/storage';
 
 const useStyles = makeStyles({
@@ -117,14 +123,41 @@ export function ProposalPanel() {
       if (r.status === 'needs-review') setMessage({ intent: 'warning', text: `Check the proposal: ${r.issues.join(' ')}` });
     });
 
+  const [warnings, setWarnings] = useState<string[]>([]);
   const onUpload = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
-    const r = parseProposalJson(await f.text());
+    const r = await readMappingSheetFile(f, state.project, new Date().toISOString());
     if (r.ok) {
       send({ type: 'proposalSet', proposal: r.proposal });
-      setMessage({ intent: 'info', text: `Read ${r.proposal.items.length} proposals from "${f.name}".` });
-    } else setMessage({ intent: 'error', text: r.error });
+      setWarnings(r.warnings);
+      setMessage({
+        intent: r.warnings.length > 0 ? 'warning' : 'info',
+        text: `Read ${r.filled} mapped fields from "${f.name}".${r.warnings.length > 0 ? ` ${r.warnings.length} rows were skipped, see below.` : ''}`,
+      });
+    } else {
+      setWarnings([]);
+      setMessage({ intent: 'error', text: r.error });
+    }
+  };
+
+  const downloadSheet = () => {
+    const header = [...MAPPING_SHEET_COLUMNS];
+    const rows = mappingSheetRows(state.project, proposal, scored).map((r) => header.map((h) => String(r[h] ?? '')));
+    const sheets: XlsxSheet[] = [
+      { name: 'Mapping', header, rows },
+      { name: 'Read me', header: ['How to use'], rows: MAPPING_SHEET_HELP.map((t) => [t]) },
+    ];
+    if (state.tablePlan) {
+      const h = [...TABLE_PLAN_COLUMNS];
+      sheets.push({
+        name: 'Source tables',
+        header: h,
+        rows: tablePlanToRows(state.tablePlan).map((r) => h.map((c) => String(r[c] ?? ''))),
+      });
+    }
+    const out = toXlsx(sheets);
+    if (out.ok) downloadFile('Mapping_Sheet.xlsx', out.value.bytes, MIME['xlsx']!);
   };
 
   return (
@@ -169,10 +202,18 @@ export function ProposalPanel() {
           )}
         </div>
       )}
+      <div className={s.row}>
+        <Button onClick={downloadSheet} disabled={!state.project.targetDefinition} data-testid="sheet-download">
+          Download mapping sheet (Excel)
+        </Button>
+        <Text size={200} className={s.muted}>
+          A copy of the Field List with Table and Field columns. Fill it in Excel and upload it back below.
+        </Text>
+      </div>
       <UploadZone
-        label="Upload proposal"
-        expects="A proposal .json (the download from here, or an edited copy). Each item: sheet, field, kind, sources, rationale."
-        accept=".json"
+        label="Upload mapping sheet"
+        expects="The mapping sheet you downloaded, filled in (.xlsx or .csv), or a proposal .json. Rows are matched by Sheet Name and Target Field."
+        accept=".xlsx,.csv,.json"
         onFiles={(f) => void onUpload(f)}
         testId="proposal-file-input"
       />
@@ -180,6 +221,14 @@ export function ProposalPanel() {
         <MessageBar intent={message.intent} data-testid="proposal-message">
           <MessageBarBody>{message.text}</MessageBarBody>
         </MessageBar>
+      )}
+      {warnings.length > 0 && (
+        <ul data-testid="sheet-warnings">
+          {warnings.slice(0, 30).map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+          {warnings.length > 30 && <li>and {warnings.length - 30} more.</li>}
+        </ul>
       )}
 
       {proposal && counts && (
@@ -208,6 +257,18 @@ export function ProposalPanel() {
             >
               Apply yellow for review
             </Button>
+            {proposal.origin === 'upload' && (
+              <Button
+                appearance="primary"
+                onClick={() => {
+                  send({ type: 'proposalApplied', bands: ['green', 'yellow', 'red'] });
+                  send({ type: 'proposalApproved', bands: ['green', 'yellow', 'red'] });
+                }}
+                data-testid="apply-all-reviewed"
+              >
+                Apply everything from this sheet
+              </Button>
+            )}
             <Button
               onClick={() => send({ type: 'proposalApproved', bands: ['green'] })}
               data-testid="approve-green"

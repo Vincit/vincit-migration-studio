@@ -8,7 +8,14 @@ import {
   type ImportedSource,
 } from '@mms/file-import';
 import type { Diagnostic } from '@mms/mapping-core';
-import { parseTablePlanJson, tablePlanFromRows, type TablePlanReadResult } from '@mms/studio-model';
+import {
+  parseProposalJson,
+  parseTablePlanJson,
+  proposalFromSheetRows,
+  tablePlanFromRows,
+  type TablePlanReadResult,
+} from '@mms/studio-model';
+import type { Project } from '@mms/mapping-core';
 
 export interface Notice {
   id: string;
@@ -105,4 +112,38 @@ export async function readTextDictionaryFile(
 ): Promise<{ texts: TextDictionary } | { error: string }> {
   const r = importTextDictionary(await file.text());
   return r.ok ? { texts: r.value } : { error: `"${file.name}": ${r.message}` };
+}
+
+export type MappingSheetFileResult =
+  | { ok: true; proposal: import('@mms/studio-model').Proposal; filled: number; warnings: string[] }
+  | { ok: false; error: string };
+
+/** Reads an edited mapping sheet (.xlsx or .csv), or a proposal .json, into a proposal. */
+export async function readMappingSheetFile(
+  file: File,
+  project: Project,
+  at: string,
+): Promise<MappingSheetFileResult> {
+  const ext = extension(file.name);
+  if (ext === 'json') {
+    const r = parseProposalJson(await file.text());
+    return r.ok ? { ok: true, proposal: r.proposal, filled: r.proposal.items.length, warnings: [] } : r;
+  }
+  if (ext !== 'csv' && ext !== 'xlsx') return { ok: false, error: `"${file.name}": use .xlsx, .csv or .json.` };
+  const result =
+    ext === 'csv'
+      ? importCsv(await file.text(), { fileName: file.name })
+      : importXlsx(new Uint8Array(await file.arrayBuffer()), { fileName: file.name });
+  if (!result.ok) return { ok: false, error: result.issues.map((i) => i.message).join(' ') };
+  let lastError = `"${file.name}" has no sheet with the columns Sheet Name and Target Field.`;
+  for (const ds of result.value.source.datasets) {
+    const data = result.value.rows.find((r) => r.datasetId === ds.id);
+    if (!data) continue;
+    const names = ds.fields.map((f) => f.displayName);
+    const rows = data.rows.map((r) => Object.fromEntries(names.map((n, i) => [n, r[i] ?? ''])));
+    const read = proposalFromSheetRows(rows, project, at);
+    if (read.ok) return { ok: true, proposal: read.proposal, filled: read.filled, warnings: read.warnings };
+    lastError = read.error;
+  }
+  return { ok: false, error: lastError };
 }

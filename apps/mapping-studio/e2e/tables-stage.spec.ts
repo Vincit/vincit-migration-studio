@@ -10,6 +10,11 @@ const LIST = csv(
   ].join('\n'),
 );
 
+/** The tests assume the Claude bridge is off, whatever runs on this machine. */
+test.beforeEach(async ({ page }) => {
+  await page.route(/:5174\//, (route) => route.abort());
+});
+
 test.describe('Tables stage (M20)', () => {
   test('the new order is Target, Tables, Sources, Map, Test, Ready', async ({ page }) => {
     await openApp(page);

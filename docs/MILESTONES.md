@@ -30,7 +30,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M20 | Find source tables | 039 | Fixed Asset target in, Extract Table List out (Excel and JSON), matching the sample sheet's tables, each row citing a source. |
 | M21 | Import ECC structures | 040 | DD03L/DD03T/DD02T, header-only files or dumps load per table. Proposed fields verified against headers (Verified / check in SE11). |
 | M22 | Propose mapping with confidence | 041 | Mapping per target tab with green/yellow/red/N/A from evidence. Coverage and gaps listed. |
-| M23 | Review round trip | – | Same mapping editable in the visual mapper, the mapping table and Excel/JSON (download, edit, re-upload; a file edited in OneDrive reloads). |
+| M23 | Review round trip | 042 | Same mapping editable in the visual mapper, the mapping table and Excel/JSON (download, edit, re-upload; a file edited in OneDrive reloads). |
 | M24 | Learning memory | – | Approved mappings written as node/edge files in two layers (customer, general). A second entity gets suggestions from them; no customer values in the general layer. |
 
 ## Decisions already made

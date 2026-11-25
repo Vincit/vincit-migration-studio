@@ -18,7 +18,7 @@ export async function openApp(page: Page): Promise<void> {
 
 export async function goToStage(
   page: Page,
-  stage: 'sources' | 'target' | 'tables' | 'map' | 'test' | 'ready',
+  stage: 'sources' | 'target' | 'tables' | 'structure' | 'map' | 'test' | 'ready',
 ): Promise<void> {
   await page.getByTestId(`stage-${stage}`).click();
 }

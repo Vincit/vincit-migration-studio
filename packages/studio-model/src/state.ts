@@ -18,6 +18,7 @@ import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edi
 import type { Workspace } from './persistence.js';
 import type { TablePlan } from './table-plan.js';
 import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal } from './proposal.js';
+import { applyCorrections, editSuggestion, rebuildTablePlan } from './suggestions.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -109,6 +110,10 @@ export type StudioAction =
   | { type: 'tablePlanCleared' }
   | { type: 'proposalSet'; proposal: Proposal }
   | { type: 'proposalCleared' }
+  | { type: 'suggestionEdited'; sheet: string; field: string; sources: { table: string; field: string }[]; at: string }
+  | { type: 'suggestionsCorrected'; uploaded: Proposal; at: string }
+  | { type: 'suggestionsFinalized'; at: string }
+  | { type: 'suggestionsReopened' }
   /** Turns the direct proposals in these bands into "needs review" mappings. */
   | { type: 'proposalApplied'; bands: readonly Band[]; at: string }
   | { type: 'proposalApproved'; bands: readonly Band[]; at: string }
@@ -473,6 +478,32 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
 
     case 'proposalCleared':
       return { ...state, proposal: undefined };
+
+    case 'suggestionEdited': {
+      if (!state.proposal || state.proposal.finalizedAt) return state;
+      const proposal = editSuggestion(state.proposal, action.sheet, action.field, action.sources);
+      return proposal === state.proposal
+        ? state
+        : { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+    }
+
+    case 'suggestionsCorrected': {
+      if (state.proposal?.finalizedAt) return state;
+      const { proposal } = applyCorrections(state.proposal, action.uploaded);
+      return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+    }
+
+    case 'suggestionsFinalized': {
+      if (!state.proposal || state.proposal.items.length === 0 || state.proposal.finalizedAt) return state;
+      const proposal = { ...state.proposal, finalizedAt: action.at };
+      return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+    }
+
+    case 'suggestionsReopened': {
+      if (!state.proposal?.finalizedAt) return state;
+      const { finalizedAt: _gone, ...rest } = state.proposal;
+      return { ...state, proposal: rest, tablePlan: rebuildTablePlan(rest, state.tablePlan, state.proposal.finalizedAt) };
+    }
 
     case 'proposalApplied': {
       if (!state.proposal) return state;

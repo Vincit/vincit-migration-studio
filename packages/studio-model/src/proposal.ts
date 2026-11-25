@@ -20,6 +20,8 @@ export const ProposalItemSchema = z.strictObject({
   rationale: z.string(),
   note: z.string().optional(),
   citations: z.array(z.strictObject({ title: z.string(), url: z.string() })).optional(),
+  /** True once the user changed this row; Claude and uploads never overwrite it. */
+  edited: z.boolean().optional(),
 });
 export type ProposalItem = z.infer<typeof ProposalItemSchema>;
 
@@ -27,6 +29,8 @@ export const ProposalSchema = z.strictObject({
   origin: z.enum(['claude', 'upload']),
   createdAt: z.string(),
   items: z.array(ProposalItemSchema),
+  /** Set when the user finalizes the suggestions; the list is then locked until reopened. */
+  finalizedAt: z.string().optional(),
 });
 export type Proposal = z.infer<typeof ProposalSchema>;
 

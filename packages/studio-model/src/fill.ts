@@ -116,8 +116,17 @@ export function itemsFromFill(output: unknown, req: FillRequest): FillReadResult
 
 /** Adds answered items to a proposal, replacing earlier answers for the same sheet and field. */
 export function mergeProposal(existing: Proposal | undefined, items: readonly ProposalItem[], at: string): Proposal {
-  const keep = (existing?.items ?? []).filter((e) => !items.some((i) => i.sheet === e.sheet && i.field === e.field));
-  return { origin: 'claude', createdAt: existing?.createdAt ?? at, items: [...keep, ...items] };
+  const edited = (e: ProposalItem): boolean => e.edited === true;
+  const keep = (existing?.items ?? []).filter(
+    (e) => edited(e) || !items.some((i) => i.sheet === e.sheet && i.field === e.field),
+  );
+  const fresh = items.filter((i) => !(existing?.items ?? []).some((e) => edited(e) && e.sheet === i.sheet && e.field === i.field));
+  return {
+    origin: 'claude',
+    createdAt: existing?.createdAt ?? at,
+    items: [...keep, ...fresh],
+    ...(existing?.finalizedAt ? { finalizedAt: existing.finalizedAt } : {}),
+  };
 }
 
 /**

@@ -17,3 +17,4 @@ export * from './proposal.js';
 export * from './mapping-sheet.js';
 export * from './memory.js';
 export * from './fill.js';
+export * from './suggestions.js';

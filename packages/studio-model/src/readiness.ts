@@ -65,7 +65,7 @@ export function stageStatuses(
   const loadedNames = datasets.map((d) => d.name);
   const suggestions = state.proposal;
   const tables: StageStatus = suggestions
-    ? suggestions.finalizedAt
+    ? suggestions.finalizedAt || plan?.status === 'accepted'
       ? { state: 'complete', summary: `${plural(plan?.tables.length ?? 0, 'table')}, finalized` }
       : {
           state: 'attention',

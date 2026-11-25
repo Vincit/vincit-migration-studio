@@ -71,7 +71,7 @@ export function tablePlanFromRows(
   rows: readonly Readonly<Record<string, unknown>>[],
   at: string,
 ): TablePlanReadResult {
-  if (rows.some((r) => pick(r, 'Sheet Name') !== undefined && pick(r, 'Target Field') !== undefined)) {
+  if (rows.some((r) => pick(r, 'Sheet Name') !== undefined && (pick(r, 'Target Field') !== undefined || pick(r, 'SAP Field') !== undefined))) {
     return {
       ok: false,
       error:

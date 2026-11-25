@@ -102,6 +102,32 @@ test.describe('Source suggestions (M28)', () => {
     await expect(page.getByTestId('suggestions-table').getByText('Edited by you')).toHaveCount(0);
   });
 
+  test('a finalized list refuses a corrections upload and says so (review #3)', async ({ page }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('suggestions-upload-input').setInputFiles(SUGGESTIONS);
+    await page.getByTestId('suggestions-finalize').click();
+    await page.getByTestId('suggestions-upload-input').setInputFiles(SUGGESTIONS);
+    await expect(page.getByTestId('suggestions-message')).toContainText('Reopen them to upload corrections');
+  });
+
+  test('a row stays visible under the Unsure filter while it is being edited, and an empty filter says so (review #8)', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('suggestions-upload-input').setInputFiles(SUGGESTIONS);
+    await page.getByTestId('suggestions-filter-edited').click();
+    await expect(page.getByTestId('suggestions-empty')).toBeVisible();
+    await page.getByTestId('suggestions-filter-unsure').click();
+    const row = page.getByTestId('suggestion-row-Profit Center.Valid From');
+    await page.getByTestId('suggestion-table-Profit Center.Valid From-0').fill('CEPCX');
+    await page.getByTestId('suggestion-table-Profit Center.Valid From-0').blur();
+    await expect(row).toBeVisible();
+  });
+
   test('the list of needed tables downloads', async ({ page }) => {
     await openApp(page);
     await loadSmallTarget(page);

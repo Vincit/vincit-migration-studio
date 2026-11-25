@@ -17,8 +17,9 @@ import type { TestRunResult } from '@mms/test-engine';
 import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edit.js';
 import type { Workspace } from './persistence.js';
 import type { TablePlan } from './table-plan.js';
-import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal } from './proposal.js';
-import { applyCorrections, editSuggestion, rebuildTablePlan } from './suggestions.js';
+import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal, type ProposalItem } from './proposal.js';
+import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } from './suggestions.js';
+import { mergeProposal } from './fill.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -112,6 +113,8 @@ export type StudioAction =
   | { type: 'proposalCleared' }
   | { type: 'suggestionEdited'; sheet: string; field: string; sources: { table: string; field: string }[]; at: string }
   | { type: 'suggestionsCorrected'; uploaded: Proposal; at: string }
+  /** Answers from Claude arriving while the user may already be editing: merged into the current suggestions. */
+  | { type: 'proposalMerged'; items: ProposalItem[]; descriptions: [string, string][]; at: string }
   | { type: 'suggestionsFinalized'; at: string }
   | { type: 'suggestionsReopened' }
   /** Turns the direct proposals in these bands into "needs review" mappings. */
@@ -474,10 +477,20 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       return { ...state, tablePlan: undefined };
 
     case 'proposalSet':
-      return { ...state, proposal: action.proposal };
+      return state.proposal?.finalizedAt ? state : { ...state, proposal: action.proposal };
 
     case 'proposalCleared':
-      return { ...state, proposal: undefined };
+      return state.proposal?.finalizedAt ? state : { ...state, proposal: undefined };
+
+    case 'proposalMerged': {
+      if (state.proposal?.finalizedAt) return state;
+      const proposal = mergeProposal(state.proposal, action.items, action.at);
+      return {
+        ...state,
+        proposal,
+        tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at, new Map(action.descriptions)),
+      };
+    }
 
     case 'suggestionEdited': {
       if (!state.proposal || state.proposal.finalizedAt) return state;
@@ -489,7 +502,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
 
     case 'suggestionsCorrected': {
       if (state.proposal?.finalizedAt) return state;
-      const { proposal } = applyCorrections(state.proposal, action.uploaded);
+      const { proposal } = applyCorrections(state.proposal, action.uploaded, targetFieldKeys(state.project));
       return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
     }
 

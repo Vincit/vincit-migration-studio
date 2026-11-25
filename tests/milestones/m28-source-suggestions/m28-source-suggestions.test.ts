@@ -11,6 +11,7 @@ import {
   ProposalSchema,
   reduce,
   STAGE_LABELS,
+  targetFieldKeys,
   stageStatuses,
   tablePlanFromProposal,
   tablePlanFromRows,
@@ -197,5 +198,75 @@ describe('M28 the stage follows finalize', () => {
     expect(open).toEqual({ state: 'attention', summary: '3 rows answered, finalize the suggestions' });
     const done = stageStatuses(reduce(withProposal(), { type: 'suggestionsFinalized', at: AT })).tables;
     expect(done).toEqual({ state: 'complete', summary: '1 table, finalized' });
+  });
+});
+
+describe('M28 review fixes', () => {
+  it('M28-15 a chunk that arrives during the run is merged into the current state, so edits and finalize survive (review #1)', () => {
+    const s0 = withProposal();
+    const edited = reduce(s0, { type: 'suggestionEdited', sheet: 'General', field: 'ANLN1', sources: [{ table: 'MARA', field: 'MATNR' }], at: AT });
+    const late = answered().items.map((i) => ({ ...i, sources: [{ table: 'LATE', field: i.field }] }));
+    const merged = reduce(edited, { type: 'proposalMerged', items: late, descriptions: [['LATE', 'Late table']], at: AT });
+    expect(item(merged.proposal, 'General', 'ANLN1').sources).toEqual([{ table: 'MARA', field: 'MATNR' }]);
+    expect(item(merged.proposal, 'General', 'BUKRS').sources).toEqual([{ table: 'LATE', field: 'BUKRS' }]);
+    const fin = reduce(edited, { type: 'suggestionsFinalized', at: AT });
+    expect(reduce(fin, { type: 'proposalMerged', items: late, descriptions: [], at: AT })).toBe(fin);
+  });
+
+  it('M28-16 a whole new proposal cannot replace a finalized list (review #2)', () => {
+    const fin = reduce(withProposal(), { type: 'suggestionsFinalized', at: AT });
+    expect(reduce(fin, { type: 'proposalSet', proposal: { ...answered(), items: [] } })).toBe(fin);
+    expect(reduce(fin, { type: 'proposalCleared' })).toBe(fin);
+  });
+
+  it('M28-17 corrections never add rows the target lacks, and do add valid rows Claude has not answered (review #4, #6)', () => {
+    const known = targetFieldKeys(start().project);
+    const base: Proposal = { ...answered(), items: answered().items.filter((i) => i.field !== 'AKTIV') };
+    const upload: Proposal = {
+      origin: 'upload',
+      createdAt: AT,
+      finalizedAt: AT,
+      items: [
+        { sheet: 'General', field: 'AKTIV', kind: 'direct', sources: [{ table: 'ANLB', field: 'AKTIV' }], rationale: '', edited: true },
+        { sheet: 'Foo', field: 'BAR', kind: 'direct', sources: [{ table: 'T', field: 'X' }], rationale: '' },
+      ],
+    };
+    const r = applyCorrections(base, upload, known);
+    expect(r.ignored).toEqual(['Foo.BAR']);
+    expect(item(r.proposal, 'General', 'AKTIV')).toMatchObject({ edited: true, sources: [{ table: 'ANLB', field: 'AKTIV' }] });
+    expect(r.proposal.finalizedAt).toBeUndefined();
+    const fresh = applyCorrections(undefined, upload, known);
+    expect(fresh.proposal.items.map((i) => `${i.sheet}.${i.field}`)).toEqual(['General.AKTIV']);
+    expect(fresh.proposal.finalizedAt).toBeUndefined();
+    expect(fresh.ignored).toEqual(['Foo.BAR']);
+  });
+
+  it('M28-18 editing sources keeps a lookup, constant or derived kind unless the count makes it invalid (review #7)', () => {
+    const p = answered();
+    const lookup: Proposal = { ...p, items: p.items.map((i) => (i.field === 'ANLN1' ? { ...i, kind: 'lookup' as const } : i)) };
+    expect(item(editSuggestion(lookup, 'General', 'ANLN1', [{ table: 'MARA', field: 'MATNR' }]), 'General', 'ANLN1').kind).toBe('lookup');
+    expect(item(editSuggestion(lookup, 'General', 'ANLN1', []), 'General', 'ANLN1').kind).toBe('none');
+    expect(item(editSuggestion(p, 'General', 'ANLN1', [{ table: 'A', field: 'B' }, { table: 'C', field: 'D' }]), 'General', 'ANLN1').kind).toBe('combine');
+  });
+
+  it('M28-19 an old project whose table list was accepted stays complete (review #9a)', () => {
+    const proposal = answered();
+    const plan = { ...tablePlanFromProposal(proposal, new Map(), AT), status: 'accepted' as const };
+    const s = reduce(reduce(start(), { type: 'proposalSet', proposal }), { type: 'tablePlanSet', plan });
+    expect(stageStatuses(s).tables.state).toBe('complete');
+  });
+
+  it('M28-20 rebuilding the table list keeps what an earlier list knew about each table (review #9b)', () => {
+    const proposal = answered();
+    const old = tablePlanFromProposal(proposal, new Map([['ANLA', 'Asset']]), AT);
+    old.tables[0] = { ...old.tables[0]!, keyFields: ['BUKRS', 'ANLN1'], joinTo: ['ANLZ'], selection: 'Active only' };
+    const s = reduce(reduce(start(), { type: 'proposalSet', proposal }), { type: 'tablePlanSet', plan: old });
+    const after = reduce(s, { type: 'suggestionEdited', sheet: 'General', field: 'AKTIV', sources: [{ table: 'ANLB', field: 'AKTIV' }], at: AT });
+    expect(after.tablePlan!.tables.find((t) => t.table === 'ANLA')).toMatchObject({ keyFields: ['BUKRS', 'ANLN1'], joinTo: ['ANLZ'], selection: 'Active only' });
+  });
+
+  it('M28-21 the table list reader also refuses the sheet this app writes (SAP Field header) (review #10)', () => {
+    const r = tablePlanFromRows([{ 'Sheet Name': 'General', 'SAP Field': 'BUKRS', Table: 'ANLA', Field: 'BUKRS' }], AT);
+    expect(r.ok).toBe(false);
   });
 });

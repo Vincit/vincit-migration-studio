@@ -87,7 +87,13 @@ export function SuggestionsTable(props: {
       else n.delete(id);
       return n;
     });
-  const rows = props.proposal.items.filter((i) => matchesFilter(i, props.filter));
+  /** Rows the user changed in this view stay visible, so a row does not vanish under the Unsure filter mid-edit. */
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const edit = (sheet: string, field: string, sources: Source[]) => {
+    setTouched((p) => new Set(p).add(`${sheet}.${field}`));
+    props.onEdit(sheet, field, sources);
+  };
+  const rows = props.proposal.items.filter((i) => matchesFilter(i, props.filter) || touched.has(`${i.sheet}.${i.field}`));
   return (
     <div className={s.wrap}>
       <table data-testid="suggestions-table">
@@ -103,9 +109,9 @@ export function SuggestionsTable(props: {
             const id = `${i.sheet}.${i.field}`;
             const replace = (at: number, next: Source) => {
               if (next.table === '' && next.field === '')
-                return props.onEdit(i.sheet, i.field, i.sources.filter((_, k) => k !== at));
+                return edit(i.sheet, i.field, i.sources.filter((_, k) => k !== at));
               if (next.table === '' || next.field === '') return; // wait until both are filled
-              props.onEdit(i.sheet, i.field, i.sources.map((x, n) => (n === at ? next : x)));
+              edit(i.sheet, i.field, i.sources.map((x, n) => (n === at ? next : x)));
             };
             return (
               <tr key={id} data-testid={`suggestion-row-${id}`}>
@@ -122,7 +128,7 @@ export function SuggestionsTable(props: {
                         source={src}
                         locked={props.locked}
                         onCommit={(next) => replace(n, next)}
-                        onRemove={() => props.onEdit(i.sheet, i.field, i.sources.filter((_, k) => k !== n))}
+                        onRemove={() => edit(i.sheet, i.field, i.sources.filter((_, k) => k !== n))}
                       />
                     ))}
                     {pending.has(id) && (
@@ -135,7 +141,7 @@ export function SuggestionsTable(props: {
                         onCommit={(next) => {
                           if (next.table === '' || next.field === '') return;
                           setPend(id, false);
-                          props.onEdit(i.sheet, i.field, [...i.sources, next]);
+                          edit(i.sheet, i.field, [...i.sources, next]);
                         }}
                         onRemove={() => setPend(id, false)}
                       />
@@ -163,6 +169,11 @@ export function SuggestionsTable(props: {
           })}
         </tbody>
       </table>
+      {rows.length === 0 && (
+        <Text className={s.muted} data-testid="suggestions-empty">
+          No rows match this filter.
+        </Text>
+      )}
     </div>
   );
 }

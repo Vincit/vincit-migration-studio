@@ -75,7 +75,12 @@ export function ProposalPanel() {
 
   const ready = state.project.targetDefinition !== undefined;
 
+  const lockedNote = 'The suggestions are finalized. Reopen them in Source suggestions to change them.';
   const suggestFromMemory = () => {
+    if (state.proposal?.finalizedAt) {
+      setMessage({ intent: 'warning', text: lockedNote });
+      return;
+    }
     const p = proposalFromMemory(stores, state.project, entity, new Date().toISOString());
     if (p.items.length === 0) {
       setMessage({ intent: 'info', text: 'Nothing in the memory fits these target fields and loaded tables yet.' });
@@ -93,6 +98,10 @@ export function ProposalPanel() {
   const onUpload = async (files: File[]) => {
     const f = files[0];
     if (!f) return;
+    if (state.proposal?.finalizedAt) {
+      setMessage({ intent: 'warning', text: lockedNote });
+      return;
+    }
     const r = await readMappingSheetFile(f, state.project, new Date().toISOString());
     if (r.ok) {
       send({ type: 'proposalSet', proposal: r.proposal });

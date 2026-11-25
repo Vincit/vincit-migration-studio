@@ -14,10 +14,9 @@ import {
   buildFillRequest,
   chunkFillRequest,
   itemsFromFill,
-  mergeProposal,
   missingTables,
   scoreProposal,
-  tablePlanFromProposal,
+  targetFieldKeys,
   verifyTablePlan,
 } from '@mms/studio-model';
 import { useEffect, useState } from 'react';
@@ -128,9 +127,6 @@ export function TablesStage() {
     setMessage(undefined);
     setPreview(undefined);
     const chunks = chunkFillRequest(req);
-    let proposal = state.proposal;
-    const descriptions = new Map<string, string>();
-    for (const t of state.tablePlan?.tables ?? []) descriptions.set(t.table.toUpperCase(), t.description);
     let done = 0;
     try {
       for (const chunk of chunks) {
@@ -139,11 +135,13 @@ export function TablesStage() {
         if (r.status === 'refused') throw new Error(r.error);
         const read = itemsFromFill(r.output, chunk);
         if (!read.ok) throw new Error(`Claude's answer could not be used: ${read.error}`);
-        proposal = mergeProposal(proposal, read.items, new Date().toISOString());
-        for (const t of read.tables) descriptions.set(t.table.toUpperCase(), t.description);
-        // Keep each chunk as it arrives, so a failure later never loses what is done.
-        send({ type: 'proposalSet', proposal });
-        send({ type: 'tablePlanSet', plan: tablePlanFromProposal(proposal, descriptions, new Date().toISOString()) });
+        // Merged into the current suggestions, so edits made while Claude works are never lost. Keep each chunk as
+        // it arrives, so a failure later never loses what is done.
+        send({
+          type: 'proposalMerged',
+          items: read.items,
+          descriptions: read.tables.map((x): [string, string] => [x.table, x.description]),
+        });
         done += chunk.fieldList.length;
         if (r.status === 'needs-review') {
           setMessage({ intent: 'warning', text: `Check rows ${done - chunk.fieldList.length + 1} to ${done}: ${r.issues.join(' ')}` });
@@ -176,13 +174,17 @@ export function TablesStage() {
   const onCorrections = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
+    if (locked || busy !== undefined) {
+      setMessage({ intent: 'warning', text: locked ? 'The suggestions are finalized. Reopen them to upload corrections.' : 'Claude is working. Upload after it finishes.' });
+      return;
+    }
     const at = new Date().toISOString();
     const r = await readMappingSheetFile(file, state.project, at);
     if (!r.ok) {
       setMessage({ intent: 'error', text: r.error });
       return;
     }
-    const result = applyCorrections(state.proposal, r.proposal);
+    const result = applyCorrections(state.proposal, r.proposal, targetFieldKeys(state.project));
     send({ type: 'suggestionsCorrected', uploaded: r.proposal });
     const skipped = [...r.warnings, ...result.ignored.map((k) => `${k}: not in the suggestions, ignored.`)];
     setMessage({
@@ -331,7 +333,7 @@ export function TablesStage() {
                 </div>
                 <SuggestionsTable
                   proposal={state.proposal}
-                  locked={locked}
+                  locked={locked || busy === 'run'}
                   filter={filter}
                   onEdit={(sheet, field, sources) =>
                     send({ type: 'suggestionEdited', sheet, field, sources })
@@ -350,7 +352,7 @@ export function TablesStage() {
                   ) : (
                     <Button
                       appearance="primary"
-                      disabled={state.proposal.items.length === 0}
+                      disabled={state.proposal.items.length === 0 || busy === 'run'}
                       onClick={() => send({ type: 'suggestionsFinalized' })}
                       data-testid="suggestions-finalize"
                     >
@@ -381,6 +383,11 @@ export function TablesStage() {
               <Button onClick={downloadJson} data-testid="tables-download-json">
                 Download JSON
               </Button>
+              {!state.proposal && plan.status === 'proposed' && (
+                <Button appearance="primary" onClick={() => send({ type: 'tablePlanAccepted' })} data-testid="tables-accept">
+                  Accept list
+                </Button>
+              )}
             </div>
           }
         >

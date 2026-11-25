@@ -10,6 +10,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import {
+  applyCorrections,
   buildFillRequest,
   chunkFillRequest,
   itemsFromFill,
@@ -20,8 +21,8 @@ import {
   verifyTablePlan,
 } from '@mms/studio-model';
 import { useEffect, useState } from 'react';
-import { Section } from '../components/common';
-import { UploadZone } from '../components/UploadZone';
+import { FileButton, Section } from '../components/common';
+import { SuggestionsTable, type SuggestionFilter } from './SuggestionsTable';
 import { useStudio } from '../context';
 import {
   bridgeAvailable,
@@ -29,7 +30,7 @@ import {
   runFillFieldList,
   type BridgePreview,
 } from '../lib/bridge';
-import { readTablePlanFile } from '../lib/files';
+import { readMappingSheetFile } from '../lib/files';
 import { mappingSheetWorkbook, tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
@@ -69,6 +70,7 @@ export function TablesStage() {
   const [preview, setPreview] = useState<BridgePreview | undefined>();
   const [busy, setBusy] = useState<Busy>();
   const [message, setMessage] = useState<{ intent: 'error' | 'warning' | 'info'; text: string } | undefined>();
+  const [filter, setFilter] = useState<SuggestionFilter>('all');
 
   useEffect(() => {
     let live = true;
@@ -96,10 +98,17 @@ export function TablesStage() {
   const left = remaining()?.fieldList.length ?? 0;
 
   const doPreview = async () => {
-    const req = remaining();
-    if (!req) return;
+    const req = remaining() ?? request();
+    if (!req) {
+      setMessage({ intent: 'warning', text: 'There is no Field List to send. Fill in the Target step first.' });
+      return;
+    }
     setBusy('preview');
-    setMessage(undefined);
+    setMessage(
+      left === 0 && state.proposal
+        ? { intent: 'info', text: 'All rows are already answered. This shows the first batch that would be sent if you ran again.' }
+        : undefined,
+    );
     try {
       const first = chunkFillRequest(req)[0]!;
       const p = await previewFillFieldList(first);
@@ -157,19 +166,38 @@ export function TablesStage() {
     : [];
   const downloadFilled = () => {
     const out = mappingSheetWorkbook(state.project, state.proposal, scored, state.tablePlan);
-    if (out.ok) downloadFile('Field_List_Mapping.xlsx', out.value.bytes, MIME['xlsx']!);
+    if (out.ok) downloadFile('Source_Suggestions.xlsx', out.value.bytes, MIME['xlsx']!);
   };
 
-  const onUpload = async (files: File[]) => {
+  const locked = state.proposal?.finalizedAt !== undefined;
+  const hasMapping = state.project.mappingDefinition.mappings.length > 0;
+
+  /** An edited copy of the suggestions comes back here: only real differences change a row. */
+  const onCorrections = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
-    const r = await readTablePlanFile(file, new Date().toISOString());
-    if (r.ok) {
-      send({ type: 'tablePlanSet', plan: r.plan });
-      setMessage({ intent: 'info', text: `Read ${r.plan.tables.length} tables from "${file.name}".` });
-    } else {
+    const at = new Date().toISOString();
+    const r = await readMappingSheetFile(file, state.project, at);
+    if (!r.ok) {
       setMessage({ intent: 'error', text: r.error });
+      return;
     }
+    const result = applyCorrections(state.proposal, r.proposal);
+    send({ type: 'suggestionsCorrected', uploaded: r.proposal });
+    const skipped = [...r.warnings, ...result.ignored.map((k) => `${k}: not in the suggestions, ignored.`)];
+    setMessage({
+      intent: skipped.length > 0 ? 'warning' : 'info',
+      text: `Read "${file.name}": ${result.changed} rows changed.${skipped.length > 0 ? ` ${skipped.join(' ')}` : ''}`,
+    });
+  };
+
+  const reopen = () => {
+    if (
+      hasMapping &&
+      !window.confirm('Mappings already exist. Changing the suggestions may change the tables you need. Reopen anyway?')
+    )
+      return;
+    send({ type: 'suggestionsReopened' });
   };
 
   const downloadExcel = () => {
@@ -184,16 +212,30 @@ export function TablesStage() {
   const missing = plan ? missingTables(plan, loaded) : [];
   const checks = plan ? verifyTablePlan(plan, state.project, state.dictionary) : [];
 
+  /** Why Ask Claude cannot be pressed right now, in words. */
+  const askBlock =
+    bridge !== true
+      ? 'The Claude bridge is not running. Start it with npm run bridge.'
+      : locked
+        ? 'The suggestions are finalized. Reopen them to ask again.'
+        : busy !== undefined
+          ? 'Claude is working.'
+          : state.proposal && left === 0
+            ? 'Every row is already answered. Edited rows are never overwritten.'
+            : !preview
+              ? 'Press "Show what will be sent" first, so you see what Claude receives.'
+              : undefined;
+
   return (
     <>
       <Section
-        title="Source tables"
-        hint="Find out which source tables the target needs. Claude proposes them from the target structure, or you upload a list you already have."
+        title="Source suggestions"
+        hint="Claude proposes which source tables and fields your target needs, using only the target structure. It never sees your system or your data, so this is its independent opinion."
       >
         {!target ? (
           <MessageBar intent="warning" data-testid="tables-needs-target">
             <MessageBarBody>
-              Load the target first. The table search starts from the target structure.{' '}
+              Load the target first. The suggestions start from the target structure.{' '}
               <Button appearance="transparent" onClick={() => setStage('target')}>
                 Go to Target
               </Button>
@@ -201,7 +243,7 @@ export function TablesStage() {
           </MessageBar>
         ) : (
           <div className={s.card}>
-            <Text weight="semibold">Fill the Field List with Claude</Text>
+            <Text weight="semibold">1. Ask Claude</Text>
             <div className={s.row}>
               <Input
                 aria-label="Source system"
@@ -220,74 +262,117 @@ export function TablesStage() {
               onChange={(_, d) => setScope(d.value)}
               data-testid="tables-scope"
             />
-            {bridge === false && (
-              <MessageBar intent="info" data-testid="bridge-off">
-                <MessageBarBody>
-                  The Claude bridge is not running. Start it with <code>npm run bridge</code>, or upload a
-                  table list below.
-                </MessageBarBody>
-              </MessageBar>
-            )}
             <div className={s.row}>
               <Button
+                appearance="primary"
+                disabled={askBlock !== undefined}
+                onClick={() => void doRun()}
+                data-testid="suggestions-ask"
+              >
+                {left > 0 && state.proposal ? `Continue (${left} rows left)` : 'Ask Claude'}
+              </Button>
+              <Button
+                appearance="subtle"
                 disabled={!bridge || busy !== undefined}
                 onClick={() => void doPreview()}
                 data-testid="tables-preview"
               >
                 Show what will be sent
               </Button>
-              <Button
-                appearance="primary"
-                disabled={!bridge || busy !== undefined || !preview}
-                onClick={() => void doRun()}
-                data-testid="tables-run"
-              >
-                {left > 0 && state.proposal ? `Continue (${left} rows left)` : 'Fill the Field List with Claude'}
-              </Button>
               {busy === 'run' && <Spinner size="tiny" label={progress ?? 'Claude is working, this can take a few minutes'} />}
             </div>
-            <Text size={200} className={s.muted}>
-              Claude gets the Field List only: descriptions, types and lengths, never data. It answers every row with the most likely source table and field, then the table list below is built from the answers.
-            </Text>
-            {state.proposal && (
-              <div className={s.row}>
-                <Button onClick={downloadFilled} data-testid="fill-download">
-                  Download the filled Field List (Excel)
-                </Button>
-                <Text size={200} className={s.muted}>
-                  {state.proposal.items.length} rows answered. Edit in Excel and upload it back in Map.
-                </Text>
-              </div>
+            {askBlock && (
+              <Text size={200} className={s.muted} data-testid="suggestions-ask-reason">
+                {askBlock}
+              </Text>
             )}
+            {bridge === false && <span data-testid="bridge-off" hidden />}
             {preview && (
               <pre className={s.pre} data-testid="tables-payload">
                 {preview.payloadJson}
               </pre>
             )}
+
+            <Text weight="semibold">2. Review and correct</Text>
+            <Text size={200} className={s.muted}>
+              Change any cell, add a source Claude missed, remove a wrong one. Your edits are marked "Edited by you" and
+              Claude never overwrites them. For many changes, download the Excel, edit it and upload it back.
+            </Text>
+            <div className={s.row}>
+              <Button onClick={downloadFilled} disabled={!state.proposal} data-testid="suggestions-download">
+                Download suggestions (Excel)
+              </Button>
+              <FileButton
+                label="Upload my corrections"
+                accept=".xlsx,.csv,.json"
+                onFiles={(f) => void onCorrections(f)}
+                testId="suggestions-upload-input"
+              />
+            </div>
+            {message && (
+              <MessageBar intent={message.intent} data-testid="suggestions-message">
+                <MessageBarBody>{message.text}</MessageBarBody>
+              </MessageBar>
+            )}
+            {state.proposal && (
+              <>
+                <div className={s.row} role="group" aria-label="Filter suggestions">
+                  {(['all', 'edited', 'unsure'] as const).map((f) => (
+                    <Button
+                      key={f}
+                      size="small"
+                      appearance={filter === f ? 'primary' : 'secondary'}
+                      onClick={() => setFilter(f)}
+                      data-testid={`suggestions-filter-${f}`}
+                    >
+                      {f === 'all' ? 'All' : f === 'edited' ? 'Edited' : 'Unsure'}
+                    </Button>
+                  ))}
+                </div>
+                <SuggestionsTable
+                  proposal={state.proposal}
+                  locked={locked}
+                  filter={filter}
+                  onEdit={(sheet, field, sources) =>
+                    send({ type: 'suggestionEdited', sheet, field, sources })
+                  }
+                />
+                <Text weight="semibold">3. Finalize</Text>
+                <Text size={200} className={s.muted}>
+                  Finalizing locks the suggestions and builds the list of tables you need structures for. You can reopen
+                  it later.
+                </Text>
+                <div className={s.row}>
+                  {locked ? (
+                    <Button onClick={reopen} data-testid="suggestions-reopen">
+                      Reopen suggestions
+                    </Button>
+                  ) : (
+                    <Button
+                      appearance="primary"
+                      disabled={state.proposal.items.length === 0}
+                      onClick={() => send({ type: 'suggestionsFinalized' })}
+                      data-testid="suggestions-finalize"
+                    >
+                      Finalize suggestions
+                    </Button>
+                  )}
+                  {locked && (
+                    <Button appearance="primary" onClick={() => setStage('sources')} data-testid="tables-next">
+                      Next: sources
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        )}
-        <UploadZone
-          label="Upload table list"
-          expects="Excel (.xlsx), .csv or the .json download. Columns: Table (or ECC Table), Description, Key Fields, Fields to Extract, Suggested Selection, Join To, Used By."
-          accept=".xlsx,.csv,.json"
-          onFiles={(f) => void onUpload(f)}
-          testId="tables-file-input"
-        />
-        {message && (
-          <MessageBar intent={message.intent} data-testid="tables-message">
-            <MessageBarBody>{message.text}</MessageBarBody>
-          </MessageBar>
         )}
       </Section>
 
       {plan && (
         <Section
-          title={`Proposed tables (${plan.tables.length})`}
-          hint={
-            plan.origin === 'claude'
-              ? 'Found by Claude from public SAP information. Field lists are not verified against your system; the next step checks them against the real table structures.'
-              : 'Read from your file.'
-          }
+          title={`Tables needed (${plan.tables.length})`}
+          hint={locked ? 'From the finalized suggestions.' : 'Follows your suggestions while you edit them.'}
           actions={
             <div className={s.row}>
               <Button onClick={downloadExcel} data-testid="tables-download-xlsx">
@@ -296,20 +381,6 @@ export function TablesStage() {
               <Button onClick={downloadJson} data-testid="tables-download-json">
                 Download JSON
               </Button>
-              {plan.status === 'proposed' ? (
-                <Button
-                  appearance="primary"
-                  onClick={() => send({ type: 'tablePlanAccepted' })}
-                  data-testid="tables-accept"
-                >
-                  Accept list
-                </Button>
-              ) : (
-                <Button appearance="primary" onClick={() => setStage('sources')} data-testid="tables-next">
-                  Next: load the tables
-                </Button>
-              )}
-              <Button onClick={() => send({ type: 'tablePlanCleared' })}>Clear</Button>
             </div>
           }
         >
@@ -359,7 +430,7 @@ export function TablesStage() {
               </tbody>
             </table>
           </div>
-          {plan.status === 'accepted' && missing.length > 0 && (
+          {locked && missing.length > 0 && (
             <Text size={200} className={s.muted} data-testid="tables-missing">
               Still to load in Sources: {missing.join(', ')}
             </Text>

@@ -501,8 +501,9 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
 
     case 'suggestionsReopened': {
       if (!state.proposal?.finalizedAt) return state;
-      const { finalizedAt: _gone, ...rest } = state.proposal;
-      return { ...state, proposal: rest, tablePlan: rebuildTablePlan(rest, state.tablePlan, state.proposal.finalizedAt) };
+      const reopened: Proposal = { ...state.proposal };
+      delete reopened.finalizedAt;
+      return { ...state, proposal: reopened, tablePlan: rebuildTablePlan(reopened, state.tablePlan, state.proposal.finalizedAt) };
     }
 
     case 'proposalApplied': {

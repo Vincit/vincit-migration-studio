@@ -17,7 +17,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { computeCompleteness, type TargetStructure } from '@mms/mapping-core';
-import type { RowFilter } from '@mms/studio-model';
+import { structureStatus, type RowFilter } from '@mms/studio-model';
 import { useMemo, useRef, useState } from 'react';
 import { stamp } from '@mms/workspace-files';
 import { Section } from '../components/common';
@@ -94,6 +94,17 @@ export function MapStage() {
   );
   const selected = rows.find((r) => r.key === selectedKey);
 
+  // Information, never an error: mapping needs neither the missing structures nor any data.
+  const waiting: string[] = [];
+  const missingStructure = structureStatus(state.tablePlan, state.dictionary).missing;
+  if (state.proposal?.finalizedAt && missingStructure.length > 0) {
+    waiting.push(`Waiting for structure: ${missingStructure.join(', ')}.`);
+  }
+  const withoutData = state.project.sourceDefinitions.flatMap((d) => d.datasets).filter((d) => !state.data[d.id]);
+  if (withoutData.length > 0) {
+    waiting.push(`No data yet for ${withoutData.length} tables. Mapping does not need it; the test run does.`);
+  }
+
   if (!target) {
     return (
       <Section title="Map" hint="Say where every target field comes from.">
@@ -116,6 +127,11 @@ export function MapStage() {
       title="Map"
       hint="Table and Visual Mapper are two views of the same mapping. Click a field to edit it."
     >
+      {waiting.length > 0 && (
+        <MessageBar intent="info" data-testid="map-waiting">
+          <MessageBarBody>{waiting.join(' ')}</MessageBarBody>
+        </MessageBar>
+      )}
       <div className={s.cards} aria-label="Mapping completeness">
         {completeness.map((c) => {
           const st = target.structures.find((x) => x.id === c.targetStructureId)!;

@@ -275,3 +275,32 @@ describe('M30 review fixes', () => {
     expect(sum.counts.green + sum.counts.yellow + sum.counts.red).toBe(1);
   });
 });
+
+describe('M31 structure tables without pre-fill', () => {
+  it('M31-05 applying the structure builds the tables and creates no mapping', () => {
+    const s = reduce(withStructure(suggested(), FULL), { type: 'structureApplied', at: AT });
+    const src = s.project.sourceDefinitions.find((x) => x.id === 'src-source-structure');
+    expect(src?.datasets.map((d) => d.name).sort()).toEqual(['ANLA', 'T001']);
+    expect(s.project.mappingDefinition.mappings).toHaveLength(0);
+  });
+
+  it('M31-06 applying the structure is blocked until suggestions are finalized and a structure is received', () => {
+    const none = suggested();
+    expect(reduce(none, { type: 'structureApplied', at: AT })).toBe(none);
+    const open = withStructure(suggested(false), FULL);
+    expect(reduce(open, { type: 'structureApplied', at: AT })).toBe(open);
+  });
+
+  it('M31-07 applying the structure refuses to drop a mapping unless forced', () => {
+    const base = reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
+    const changed = reduce(base, {
+      type: 'dictionaryLoaded',
+      dictionary: dict([['T001', 'BUKRS', '1', 'X', '4', 'Company Code'], ['ANLA', 'OTHER', '1', '', '8', 'Other']]),
+      diagnostics: [],
+      at: AT,
+    });
+    expect(reduce(changed, { type: 'structureApplied', at: AT })).toBe(changed);
+    const forced = reduce(changed, { type: 'structureApplied', at: AT, force: true });
+    expect(forced.project.mappingDefinition.mappings).toHaveLength(base.project.mappingDefinition.mappings.length - 1);
+  });
+});

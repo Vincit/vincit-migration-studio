@@ -9,7 +9,9 @@ import {
 } from '@mms/file-import';
 import {
   applyTemplate,
+  applyGapAnswers,
   buildGapRequest,
+  generationRemovals,
   generationSummary,
   matchTemplate,
   proposalFromClaude,
@@ -22,8 +24,7 @@ import { FileButton, Section } from '../components/common';
 import { useStudio } from '../context';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
 import { loadTemplates, saveTemplate } from '../lib/column-templates';
-import { mappingSheetWorkbook } from '../lib/sheets';
-import { tablePlanWorkbook } from '../lib/sheets';
+import { mappingSheetWorkbook, tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
 const useStyles = makeStyles({
@@ -68,7 +69,7 @@ export function StructureStage() {
   const [base, setBase] = useState<FieldDictionary | undefined>();
   const [generated, setGenerated] = useState(false);
   const [bridge, setBridge] = useState<boolean | undefined>();
-  const [gapPreview, setGapPreview] = useState<BridgePreview | undefined>();
+  const [shown, setShown] = useState<{ preview: BridgePreview; key: string } | undefined>();
   const [gapBusy, setGapBusy] = useState(false);
   const [templateName, setTemplateName] = useState('');
   useEffect(() => {
@@ -95,6 +96,8 @@ export function StructureStage() {
       dictionary: mergeDictionary(before, r.value.dictionary),
       diagnostics: r.value.diagnostics,
     });
+    // The source tables follow the structure at once, so Map can start; if that would drop a mapping, the screen asks.
+    send({ type: 'structureApplied' });
     setMessage(undefined);
     return true;
   };
@@ -159,9 +162,13 @@ export function StructureStage() {
 
   const summary = generationSummary(state);
   const gaps = suggestionGaps(state);
+  const removals = generationRemovals(state);
   const hasStructureSource = state.project.sourceDefinitions.some((x) => x.id === 'src-source-structure');
   const gapRequest = () =>
-    buildGapRequest(state, { entity: state.project.businessEntity || state.project.name, system: 'SAP ECC 6.0' });
+    buildGapRequest(state, { entity: state.project.businessEntity || state.project.name, system: 'the source system' });
+  const gapKey = JSON.stringify(gapRequest() ?? null);
+  // A preview counts only while the request it showed is still the request that would be sent.
+  const gapPreview = shown && shown.key === gapKey ? shown.preview : undefined;
   const gapBlock =
     bridge !== true
       ? 'The Claude bridge is not running. Start it with npm run bridge.'
@@ -173,11 +180,14 @@ export function StructureStage() {
 
   const showGapPreview = async () => {
     const req = gapRequest();
-    if (!req) return;
+    if (!req) {
+      setMessage({ intent: 'warning', text: 'Nothing to send yet. Apply the structure first so the new tables are included.' });
+      return;
+    }
     setGapBusy(true);
     try {
       const p = await previewProposeMapping(req);
-      if (p.ok) setGapPreview(p);
+      if (p.ok) setShown({ preview: p, key: JSON.stringify(req) });
       else setMessage({ intent: 'error', text: p.error });
     } catch (e) {
       setMessage({ intent: 'error', text: (e as Error).message });
@@ -190,15 +200,20 @@ export function StructureStage() {
     const req = gapRequest();
     if (!req) return;
     setGapBusy(true);
-    setGapPreview(undefined);
+    setShown(undefined);
     try {
       const r = await runProposeMapping(req);
       if (r.status === 'refused') throw new Error(r.error);
       const at = new Date().toISOString();
       const read = proposalFromClaude(r.output, at);
       if (!read.ok) throw new Error(`Claude's answer could not be used: ${read.error}`);
+      const usable = applyGapAnswers(state, read.proposal.items);
       send({ type: 'gapsAnswered', items: read.proposal.items });
-      setMessage({ intent: 'info', text: 'Claude looked at the near-misses. Answers that name a real field were applied for review.' });
+      setMessage(
+        usable
+          ? { intent: 'info', text: 'Claude looked at the near-misses. Answers that name a real field were applied for review.' }
+          : { intent: 'warning', text: 'Claude gave no answer that names a field in the structure, so nothing was changed. You can try again or map these in Map.' },
+      );
     } catch (e) {
       setMessage({ intent: 'error', text: (e as Error).message });
     } finally {
@@ -277,22 +292,23 @@ export function StructureStage() {
             {entries.length} fields in {tables} tables, {described} with a description
           </Text>
         )}
-        <Text weight="semibold">Generate mapping</Text>
+        <Text weight="semibold">Map</Text>
         <Text size={200} className={s.muted}>
-          Builds the source tables from the structure (no data needed) and maps your suggestions onto them. Rows you
-          edited are kept. Mappings are created for review; nothing is approved.
+          The source tables are built from the structure as soon as you upload it, so you can map in Map without any
+          data. Optionally pre-fill the mapping from your suggestions: confident ones become mappings for review,
+          your edited rows and existing mappings are kept, and nothing is approved.
         </Text>
         <div className={s.row}>
           <Button
             appearance="primary"
-            disabled={!summary.ready}
+            disabled={!summary.ready || removals.length > 0}
             onClick={() => {
               send({ type: 'mappingGenerated' });
               setGenerated(true);
             }}
             data-testid="generate-mapping"
           >
-            Generate mapping
+            Pre-fill from suggestions
           </Button>
           {(generated || hasStructureSource) && (
             <>
@@ -305,6 +321,23 @@ export function StructureStage() {
             </>
           )}
         </div>
+        {removals.length > 0 && (
+          <MessageBar intent="warning" data-testid="generate-removals">
+            <MessageBarBody>
+              Rebuilding the source tables would remove {removals.length} mappings whose source field is no longer in
+              the structure: {removals.join(', ')}.{' '}
+              <Button
+                size="small"
+                onClick={() => {
+                  send({ type: 'structureApplied', force: true });
+                }}
+                data-testid="generate-confirm"
+              >
+                Remove them and rebuild
+              </Button>
+            </MessageBarBody>
+          </MessageBar>
+        )}
         {!summary.ready && summary.reason && (
           <Text size={200} className={s.muted} data-testid="generate-reason">
             {summary.reason}

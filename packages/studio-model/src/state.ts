@@ -120,6 +120,8 @@ export type StudioAction =
   | { type: 'suggestionsFinalized'; at: string }
   | { type: 'suggestionsReopened' }
   /** Builds source datasets from the received structures, then applies the confident suggestions as mappings. */
+  /** Builds the source tables from the received structures. No mapping is created. */
+  | { type: 'structureApplied'; at: string; force?: boolean }
   | { type: 'mappingGenerated'; at: string; force?: boolean }
   /** Claude's answers for suggestions that named a field the received structure does not have. */
   | { type: 'gapsAnswered'; items: ProposalItem[]; at: string }
@@ -521,16 +523,21 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
     }
 
-    case 'mappingGenerated': {
+    case 'structureApplied': {
       if (generationBlock(state) !== undefined || !state.dictionary) return state;
       // Rebuilding the structure tables would remove mappings whose source field left the structure: only when asked.
       if (action.force !== true && generationRemovals(state).length > 0) return state;
       const received = structureStatus(state.tablePlan, state.dictionary).received;
-      const withSource = reduce(state, {
+      return reduce(state, {
         type: 'sourceAdded',
         imported: sourceFromDictionary(state.dictionary, received),
         at: action.at,
       });
+    }
+
+    case 'mappingGenerated': {
+      const withSource = reduce(state, { type: 'structureApplied', at: action.at, ...(action.force ? { force: true } : {}) });
+      if (withSource === state) return state;
       return reduce(withSource, { type: 'proposalApplied', bands: ['green', 'yellow'], at: action.at });
     }
 

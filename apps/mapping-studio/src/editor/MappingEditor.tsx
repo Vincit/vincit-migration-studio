@@ -18,6 +18,7 @@ import {
 import type { DataType } from '@mms/mapping-core';
 import {
   DRAFT_TYPES,
+  candidateSources,
   draftToMapping,
   emptyDraft,
   mappingToDraft,
@@ -92,6 +93,11 @@ function EditorBody({
     return { draft: d, locked: d === undefined };
   }, [row, state.project, preset]);
   const [draft, setDraft] = useState<MappingDraft | undefined>(initial.draft);
+  // Only a target nobody has mapped yet gets suggestions.
+  const candidates = useMemo(
+    () => (row.mapping ? [] : candidateSources(state.project, row.structureId, row.fieldId)),
+    [state.project, row.mapping, row.structureId, row.fieldId],
+  );
   const [locked, setLocked] = useState(initial.locked);
   const targetStructure = state.project.targetDefinition?.structures.find(
     (x) => x.id === row.structureId,
@@ -211,6 +217,27 @@ function EditorBody({
             </MessageBar>
           )}
 
+          {draft?.type === 'direct' && candidates.length > 0 && (
+            <div data-testid="candidates">
+              <Text weight="semibold">Suggested sources</Text>
+              <div className={s.meta}>
+                {candidates.map((c, n) => (
+                  <Button
+                    key={c.fieldId}
+                    size="small"
+                    title={c.reasons.join(' ')}
+                    data-testid={`candidate-${n}`}
+                    onClick={() =>
+                      setDraft({ ...draft, source: { datasetId: c.datasetId, fieldId: c.fieldId } } as MappingDraft)
+                    }
+                  >
+                    {c.datasetName}.{c.fieldName}
+                    {c.description ? ` (${c.description})` : ''}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {draft?.type === 'direct' && <DirectForm draft={draft} onChange={setDraft} />}
           {draft?.type === 'direct' && (row.datatype === 'date' || row.datatype === 'dateTime') && (
             <MessageBar intent="info" data-testid="date-direct-hint">

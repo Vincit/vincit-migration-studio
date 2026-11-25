@@ -67,4 +67,21 @@ test.describe('Source structure (M29)', () => {
     await page.getByTestId('structure-download-list').click();
     expect((await download).suggestedFilename()).toBe('Needed_Tables.xlsx');
   });
+
+  test('a file nobody recognises can be mapped by hand and saved as a template for the next file', async ({ page }) => {
+    await finalized(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('odd.csv', 'Tbl,Fld,Txt\nCEPC,PRCTR,Profit Center'));
+    await expect(page.getByTestId('structure-message')).toContainText('Tbl, Fld, Txt');
+    await page.getByTestId('structure-column-table').selectOption('Tbl');
+    await page.getByTestId('structure-column-field').selectOption('Fld');
+    await page.getByTestId('structure-column-description').selectOption('Txt');
+    await expect(page.getByTestId('structure-status')).toContainText('Received 1 of 2 tables');
+    await page.getByTestId('structure-template-name').fill('my export');
+    await page.getByTestId('structure-template-save').click();
+
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('next.csv', 'Tbl,Fld,Txt\nCEPC_BUKRS,BUKRS,Company Code'));
+    await expect(page.getByTestId('structure-message')).toContainText('Template applied: my export');
+    await expect(page.getByTestId('structure-status')).toContainText('Received 1 of 2 tables');
+    await expect(page.getByTestId('structure-fields-summary')).toContainText('1 with a description');
+  });
 });

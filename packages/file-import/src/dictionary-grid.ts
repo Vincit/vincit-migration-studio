@@ -30,14 +30,19 @@ const notFound = (fileName: string, seen: readonly string[]): Result<DictionaryG
  * Reads a structure file (csv or xlsx) into rows with the header first. For xlsx the first visible sheet that has
  * a Table and a Field header (on one of its first five rows) is used, so a title row above the header is fine.
  */
-export function dictionaryGridFromBytes(fileName: string, bytes: Uint8Array): Result<DictionaryGrid> {
+export function dictionaryGridFromBytes(
+  fileName: string,
+  bytes: Uint8Array,
+  options: { lenient?: boolean } = {},
+): Result<DictionaryGrid> {
   const ext = extensionOf(fileName);
   if (ext === 'csv') {
     const body = strFromU8(bytes);
     const parsed = parseCsvText(body, detectDelimiter(body));
     if (!parsed.ok) return { ok: false, issues: [diag('error', parsed.code, parsed.message)] };
     const rows = parsed.rows.map((r) => r.cells.map((c) => c ?? ''));
-    return rows[0] && hasTableAndField(rows[0]) ? { ok: true, value: { rows } } : notFound(fileName, rows[0] ?? []);
+    if (rows[0] && (hasTableAndField(rows[0]) || options.lenient)) return { ok: true, value: { rows } };
+    return notFound(fileName, rows[0] ?? []);
   }
   if (ext !== 'xlsx') {
     return {
@@ -48,6 +53,7 @@ export function dictionaryGridFromBytes(fileName: string, bytes: Uint8Array): Re
   const sheets = listXlsxSheets(bytes);
   if (!sheets.ok) return sheets;
   let firstSeen: string[] = [];
+  let firstGrid: DictionaryGrid | undefined;
   for (const sheet of sheets.value.filter((s) => !s.hidden)) {
     for (const headerRow of [1, 2, 3, 4, 5]) {
       const r = importXlsx(bytes, { fileName, sheets: [sheet.name], headerRow });
@@ -55,14 +61,15 @@ export function dictionaryGridFromBytes(fileName: string, bytes: Uint8Array): Re
       const ds = r.value.source.datasets[0];
       if (!ds) continue;
       const headers = ds.fields.map((f) => f.displayName);
-      if (firstSeen.length === 0) firstSeen = headers;
-      if (!hasTableAndField(headers)) continue;
       const data = r.value.rows.find((x) => x.datasetId === ds.id)?.rows ?? [];
-      return {
-        ok: true,
-        value: { sheet: sheet.name, rows: [headers, ...data.map((row) => row.map((c) => c ?? ''))] },
-      };
+      const grid = { sheet: sheet.name, rows: [headers, ...data.map((row) => row.map((c) => c ?? ''))] };
+      if (firstSeen.length === 0) {
+        firstSeen = headers;
+        firstGrid = grid;
+      }
+      if (hasTableAndField(headers)) return { ok: true, value: grid };
     }
   }
+  if (options.lenient && firstGrid) return { ok: true, value: firstGrid };
   return notFound(fileName, firstSeen);
 }

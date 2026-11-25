@@ -10,6 +10,7 @@ import {
   STAGES,
   STAGE_LABELS,
   stageStatuses,
+  matchTemplate,
   structureStatus,
   tablePlanFromProposal,
   type StudioState,
@@ -205,5 +206,25 @@ describe('M29 structure status', () => {
   it('M29-15 the stage sits between Source suggestions and Sources', () => {
     expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready']);
     expect(STAGE_LABELS.structure).toBe('Source structure');
+  });
+});
+
+describe('M29 templates and files nobody recognises', () => {
+  it('M29-16 a template is picked by the headers, ignoring case, and none when they do not fit', () => {
+    const templates = [
+      { name: 'mine', columns: { table: 'Tbl', field: 'Fld', description: 'Txt' } },
+      { name: 'other', columns: { table: 'T', field: 'F' } },
+    ];
+    expect(matchTemplate(['tbl', 'FLD', 'txt'], templates)?.name).toBe('mine');
+    expect(matchTemplate(['Foo', 'Bar'], templates)).toBeUndefined();
+    expect(matchTemplate(['Tbl', 'Other'], templates)).toBeUndefined();
+  });
+
+  it('M29-17 lenient reading still returns the grid when no header is recognised', () => {
+    const c = dictionaryGridFromBytes('s.csv', text('Tbl,Fld\nCEPC,PRCTR\n'), { lenient: true });
+    expect(c.ok && c.value.rows).toEqual([['Tbl', 'Fld'], ['CEPC', 'PRCTR']]);
+    const x = dictionaryGridFromBytes('s.xlsx', xlsx([{ name: 'A', header: ['Tbl', 'Fld'], rows: [['CEPC', 'PRCTR']] }]), { lenient: true });
+    expect(x.ok && x.value.rows).toEqual([['Tbl', 'Fld'], ['CEPC', 'PRCTR']]);
+    expect(dictionaryGridFromBytes('s.csv', text('Tbl,Fld\nCEPC,PRCTR\n')).ok).toBe(false);
   });
 });

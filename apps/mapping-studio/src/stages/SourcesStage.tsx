@@ -165,7 +165,7 @@ export function SourcesStage() {
       )}
       <Section
         title="Source files"
-        hint="Add the CSV or Excel files you migrate from. An optional field dictionary adds technical names, types and keys."
+        hint="Add the CSV or Excel files you migrate from. An optional field dictionary adds technical names, types and keys. Structures of the tables you need are given in Source structure."
         actions={
           <div className={s.row}>
             <FileButton

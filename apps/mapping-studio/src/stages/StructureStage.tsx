@@ -1,14 +1,15 @@
-import { Button, MessageBar, MessageBarBody, Select, Text, makeStyles, tokens } from '@fluentui/react-components';
+import { Button, Input, MessageBar, MessageBarBody, Select, Text, makeStyles, tokens } from '@fluentui/react-components';
 import {
   detectDictionaryColumns,
   dictionaryGridFromBytes,
   importFieldDictionaryRows,
   type DictionaryColumns,
 } from '@mms/file-import';
-import { structureStatus } from '@mms/studio-model';
+import { matchTemplate, structureStatus } from '@mms/studio-model';
 import { useState } from 'react';
 import { FileButton, Section } from '../components/common';
 import { useStudio } from '../context';
+import { loadTemplates, saveTemplate } from '../lib/column-templates';
 import { tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
@@ -50,6 +51,7 @@ export function StructureStage() {
   const status = structureStatus(plan, state.dictionary);
   const [grid, setGrid] = useState<{ rows: string[][]; fileName: string } | undefined>();
   const [chosen, setChosen] = useState<Partial<DictionaryColumns>>({});
+  const [templateName, setTemplateName] = useState('');
   const [message, setMessage] = useState<{ intent: 'error' | 'warning' | 'info'; text: string } | undefined>();
 
   const load = (rows: string[][], fileName: string, columns: Partial<DictionaryColumns>) => {
@@ -69,15 +71,42 @@ export function StructureStage() {
   const onUpload = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
-    const read = dictionaryGridFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const strict = dictionaryGridFromBytes(file.name, bytes);
+    // A file nobody recognises still reaches the column check, so the user can say which column is which.
+    const read = strict.ok ? strict : dictionaryGridFromBytes(file.name, bytes, { lenient: true });
     if (!read.ok) {
+      setGrid(undefined);
       setMessage({ intent: 'error', text: read.issues.map((i) => i.message).join(' ') });
       return;
     }
-    const detected = detectColumns(read.value.rows[0] ?? []);
+    const headers = read.value.rows[0] ?? [];
+    const template = matchTemplate(headers, loadTemplates());
+    const columns = template ? template.columns : detectColumns(headers);
     setGrid({ rows: read.value.rows, fileName: file.name });
-    setChosen(detected);
-    load(read.value.rows, file.name, detected);
+    setChosen(columns);
+    if (template) {
+      load(read.value.rows, file.name, columns);
+      setMessage({ intent: 'info', text: `Template applied: ${template.name}` });
+    } else if (strict.ok) {
+      load(read.value.rows, file.name, columns);
+    } else {
+      setMessage({
+        intent: 'warning',
+        text: `${strict.issues.map((i) => i.message).join(' ')} Pick the Table and Field columns below.`,
+      });
+    }
+  };
+
+  const saveAsTemplate = () => {
+    const name = templateName.trim();
+    if (name === '') return;
+    const ok = saveTemplate({ name, columns: chosen });
+    setMessage(
+      ok
+        ? { intent: 'info', text: `Saved column template "${name}". The next file with these headers needs no checking.` }
+        : { intent: 'warning', text: 'The template could not be saved in this browser.' },
+    );
   };
 
   const change = (role: Role, value: string) => {
@@ -174,6 +203,20 @@ export function StructureStage() {
                 </label>
               ))}
             </div>
+          </div>
+        )}
+        {grid && (
+          <div className={s.row}>
+            <Input
+              aria-label="Template name"
+              placeholder="Name for this column choice"
+              value={templateName}
+              onChange={(_, d) => setTemplateName(d.value)}
+              data-testid="structure-template-name"
+            />
+            <Button onClick={saveAsTemplate} disabled={templateName.trim() === ''} data-testid="structure-template-save">
+              Save column template
+            </Button>
           </div>
         )}
         <div className={s.row}>

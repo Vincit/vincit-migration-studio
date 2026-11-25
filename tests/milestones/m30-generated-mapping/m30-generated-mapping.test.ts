@@ -6,6 +6,8 @@ import {
   buildFillRequest,
   createStudioState,
   buildGapRequest,
+  generationRemovals,
+  scoreProposal,
   generationSummary,
   suggestionGaps,
   itemsFromFill,
@@ -225,5 +227,51 @@ describe('M30 a second business object (AC-7)', () => {
     expect(ms.every((m) => m.status === 'needsReview')).toBe(true);
     expect(s.project.sourceDefinitions.find((x) => x.id === 'src-source-structure')?.datasets.map((d) => d.name)).toEqual(['LFA1', 'KNA1']);
     expect(generationSummary(s)).toMatchObject({ ready: true, received: 2, needed: 2, missingTables: [], mapped: 3 });
+  });
+});
+
+describe('M30 review fixes', () => {
+  const generated = () => reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
+
+  it('M30-16 loading a changed structure does not relabel the structure-built fields (review #1)', () => {
+    const s = reduce(generated(), {
+      type: 'dictionaryLoaded',
+      dictionary: dict([['ANLA', 'NEWF', '1', '', '', ''], ['ANLA', 'ANLN1', '2', 'X', '12', 'Main Asset Number']]),
+      diagnostics: [],
+      at: AT,
+    });
+    const ds = s.project.sourceDefinitions.find((x) => x.id === 'src-source-structure')!.datasets.find((d) => d.name === 'ANLA')!;
+    expect(ds.fields.map((f) => f.technicalName)).toEqual(['ANLN1']);
+  });
+
+  it('M30-17 generating again never drops mappings silently: it refuses and says which, unless forced (review #2)', () => {
+    const base = generated();
+    const changed = reduce(base, {
+      type: 'dictionaryLoaded',
+      dictionary: dict([['T001', 'BUKRS', '1', 'X', '4', 'Company Code'], ['ANLA', 'OTHER', '1', '', '8', 'Other']]),
+      diagnostics: [],
+      at: AT,
+    });
+    expect(generationRemovals(changed)).toEqual(['General.ANLN1']);
+    expect(reduce(changed, { type: 'mappingGenerated', at: AT })).toBe(changed);
+    const forced = reduce(changed, { type: 'mappingGenerated', at: AT, force: true });
+    expect(forced.project.mappingDefinition.mappings).toHaveLength(base.project.mappingDefinition.mappings.length - 1);
+    expect(generationRemovals(base)).toEqual([]);
+  });
+
+  it("M30-18 Claude's answer for a near-miss is at most yellow and says Claude chose it (review #3)", () => {
+    const s = reduce(withStructure(suggested(), GAP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const good = reduce(s, { type: 'gapsAnswered', items: [gapAnswer('General', 'ANLN1', 'ANLA', 'ANLN1_NEW')], at: AT });
+    const scored = scoreProposal(good.project, good.proposal!, { plan: good.tablePlan, dictionary: good.dictionary });
+    const row = scored.find((x) => x.item.field === 'ANLN1')!;
+    expect(row.band).toBe('yellow');
+    expect(row.reasons.join(' ')).toContain('closest match');
+  });
+
+  it('M30-19 rows whose table has no structure yet are counted as waiting, not as green (review #4)', () => {
+    const s = reduce(withStructure(suggested(), [FULL[0]!]), { type: 'mappingGenerated', at: AT });
+    const sum = generationSummary(s);
+    expect(sum.counts.awaitingStructure).toBe(1);
+    expect(sum.counts.green + sum.counts.yellow + sum.counts.red).toBe(1);
   });
 });

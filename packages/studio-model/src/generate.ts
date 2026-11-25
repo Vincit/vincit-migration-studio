@@ -2,6 +2,8 @@ import { buildProposeRequest, scoreProposal, type ProposalItem, type ProposeRequ
 import type { StudioState } from './state.js';
 import { structureStatus } from './structure.js';
 
+const up = (s: string): string => s.trim().toUpperCase();
+
 /** Why the mapping cannot be generated yet, in words; undefined when it can. */
 export function generationBlock(state: StudioState): string | undefined {
   if (!state.proposal?.finalizedAt) return 'Finalize the suggestions first';
@@ -16,7 +18,7 @@ export interface GenerationSummary {
   needed: number;
   missingTables: string[];
   /** Suggestions by confidence against the structure now in the project. */
-  counts: { green: number; yellow: number; red: number; na: number };
+  counts: { green: number; yellow: number; red: number; na: number; awaitingStructure: number };
   /** Mappings in the project (needs review or approved). */
   mapped: number;
 }
@@ -25,10 +27,14 @@ export interface GenerationSummary {
 export function generationSummary(state: StudioState): GenerationSummary {
   const status = structureStatus(state.tablePlan, state.dictionary);
   const reason = generationBlock(state);
-  const counts = { green: 0, yellow: 0, red: 0, na: 0 };
+  const counts = { green: 0, yellow: 0, red: 0, na: 0, awaitingStructure: 0 };
+  const tables = new Set((state.dictionary?.entries ?? []).map((e) => up(e.table)));
   if (state.proposal) {
     for (const s of scoreProposal(state.project, state.proposal, { plan: state.tablePlan, dictionary: state.dictionary })) {
-      counts[s.band]++;
+      // A suggestion naming a table with no structure yet is waiting, whatever its provisional score.
+      const waiting = s.item.sources.some((x) => !tables.has(up(x.table)));
+      if (waiting && s.band !== 'na') counts.awaitingStructure++;
+      else counts[s.band]++;
     }
   }
   return {
@@ -42,7 +48,6 @@ export function generationSummary(state: StudioState): GenerationSummary {
   };
 }
 
-const up = (s: string): string => s.trim().toUpperCase();
 
 /**
  * Suggestions that name a table whose structure is received but a field that is not in it, and that the user has
@@ -106,6 +111,7 @@ export function applyGapAnswers(state: StudioState, answers: readonly ProposalIt
     kind: a.kind,
     sources: a.sources,
     rationale: a.rationale,
+    viaGap: true,
     ...(a.confidence ? { confidence: a.confidence } : {}),
     ...(a.note ? { note: a.note } : {}),
     ...(a.citations ? { citations: a.citations } : {}),

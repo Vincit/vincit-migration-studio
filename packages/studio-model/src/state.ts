@@ -11,7 +11,7 @@ import {
   type TargetDefinition,
   type SourceDefinition,
 } from '@mms/mapping-core';
-import { applyFieldDictionary, sourceFromDictionary, type FieldDictionary, type ImportedSource } from '@mms/file-import';
+import { applyFieldDictionary, sourceFromDictionary, STRUCTURE_SOURCE_ID, type FieldDictionary, type ImportedSource } from '@mms/file-import';
 import { suggestRelationships, type DatasetData } from '@mms/relationships';
 import type { TestRunResult } from '@mms/test-engine';
 import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edit.js';
@@ -120,7 +120,7 @@ export type StudioAction =
   | { type: 'suggestionsFinalized'; at: string }
   | { type: 'suggestionsReopened' }
   /** Builds source datasets from the received structures, then applies the confident suggestions as mappings. */
-  | { type: 'mappingGenerated'; at: string }
+  | { type: 'mappingGenerated'; at: string; force?: boolean }
   /** Claude's answers for suggestions that named a field the received structure does not have. */
   | { type: 'gapsAnswered'; items: ProposalItem[]; at: string }
   /** Turns the direct proposals in these bands into "needs review" mappings. */
@@ -301,6 +301,9 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       };
       let sources = state.project.sourceDefinitions;
       sources = sources.map((s) => {
+        // Tables built from structure are rebuilt by name when the mapping is generated; column-order enrichment
+        // would relabel their fields when a structure gains or loses a field.
+        if (s.id === STRUCTURE_SOURCE_ID) return s;
         const applied = applyFieldDictionary(s, action.dictionary);
         diagnostics[s.id] = [
           ...(state.importDiagnostics[s.id] ?? []).filter((d) => !d.code.startsWith('DICT_')),
@@ -520,6 +523,8 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
 
     case 'mappingGenerated': {
       if (generationBlock(state) !== undefined || !state.dictionary) return state;
+      // Rebuilding the structure tables would remove mappings whose source field left the structure: only when asked.
+      if (action.force !== true && generationRemovals(state).length > 0) return state;
       const received = structureStatus(state.tablePlan, state.dictionary).received;
       const withSource = reduce(state, {
         type: 'sourceAdded',
@@ -671,4 +676,27 @@ function carryDescriptions(next: SourceDefinition, old: SourceDefinition): Sourc
       };
     }),
   };
+}
+
+/**
+ * The target fields (as "Sheet.Field") whose mappings would be removed if the mapping were generated again,
+ * because the field they read from is no longer in the received structure. Empty when nothing would be lost or when
+ * generating is not possible yet.
+ */
+export function generationRemovals(state: StudioState): string[] {
+  if (generationBlock(state) !== undefined || !state.dictionary) return [];
+  const received = structureStatus(state.tablePlan, state.dictionary).received;
+  const after = reduce(state, {
+    type: 'sourceAdded',
+    imported: sourceFromDictionary(state.dictionary, received),
+    at: state.project.updatedAt,
+  });
+  const keep = new Set(after.project.mappingDefinition.mappings.map((m) => `${m.targetStructureId}/${m.targetFieldId}`));
+  const names = new Map<string, string>();
+  for (const st of state.project.targetDefinition?.structures ?? []) {
+    for (const f of st.fields) names.set(`${st.id}/${f.id}`, `${st.displayName}.${f.technicalName ?? f.displayName}`);
+  }
+  return state.project.mappingDefinition.mappings
+    .filter((m) => !keep.has(`${m.targetStructureId}/${m.targetFieldId}`))
+    .map((m) => names.get(`${m.targetStructureId}/${m.targetFieldId}`) ?? `${m.targetStructureId}/${m.targetFieldId}`);
 }

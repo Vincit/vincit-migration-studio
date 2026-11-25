@@ -22,6 +22,8 @@ export const ProposalItemSchema = z.strictObject({
   citations: z.array(z.strictObject({ title: z.string(), url: z.string() })).optional(),
   /** True once the user changed this row; Claude and uploads never overwrite it. */
   edited: z.boolean().optional(),
+  /** Claude chose this source as the closest match for a suggestion that named a field the structure lacks. */
+  viaGap: z.boolean().optional(),
 });
 export type ProposalItem = z.infer<typeof ProposalItemSchema>;
 
@@ -288,6 +290,11 @@ export function scoreProposal(
     let band: Band = score >= 0.8 && single && existsShare === 1 ? 'green' : score >= 0.5 ? 'yellow' : 'red';
     if (!single && band === 'green') band = 'yellow';
     if (!single) reasons.push(`A ${item.kind} mapping is advice: you build it in Map.`);
+    if (item.viaGap) {
+      // A guess for a near-miss never looks like a rule-based match.
+      if (band === 'green') band = 'yellow';
+      reasons.push(`Claude chose this as the closest match: ${item.rationale}`);
+    }
     return {
       item,
       band,

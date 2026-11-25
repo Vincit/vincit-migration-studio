@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { toXlsx } from '@mms/file-export';
 import {
   detectDictionaryColumns,
+  dictionaryGridFromBytes,
   importFieldDictionary,
   importFieldDictionaryRows,
 } from '@mms/file-import';
@@ -74,5 +76,52 @@ describe('M29 dictionary columns and the richer file', () => {
   it('M29-07 the old text import gives the same length as before', () => {
     const r = importFieldDictionary('TABNAME,FIELDNAME,INTLEN\nANLA,ANLN1,000024\n');
     expect(r.ok && r.value.dictionary.entries[0]!.length).toBe(24);
+  });
+});
+
+const xlsx = (sheets: Parameters<typeof toXlsx>[0]): Uint8Array => {
+  const r = toXlsx(sheets);
+  if (!r.ok) throw new Error('xlsx');
+  return r.value.bytes;
+};
+const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+describe('M29 reading a structure file', () => {
+  it('M29-08 the xlsx sheet with a Table and a Field header is chosen, even with a title row above it', () => {
+    const bytes = xlsx([
+      { name: 'Notes', header: ['Read me'], rows: [['nothing here']] },
+      {
+        name: 'Structure',
+        header: ['Structure export', ''],
+        rows: [['TABNAME', 'FIELDNAME'], ['ANLA', 'BUKRS'], ['ANLA', 'ANLN1']],
+      },
+    ]);
+    const r = dictionaryGridFromBytes('s.xlsx', bytes);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.sheet).toBe('Structure');
+      expect(r.value.rows[0]).toEqual(['TABNAME', 'FIELDNAME']);
+      expect(r.value.rows).toHaveLength(3);
+    }
+  });
+
+  it('M29-09 a csv gives the same kind of rows', () => {
+    const r = dictionaryGridFromBytes('s.csv', text('Table,Field,Description\nANLA,BUKRS,Company Code\n'));
+    expect(r.ok && r.value.rows).toEqual([['Table', 'Field', 'Description'], ['ANLA', 'BUKRS', 'Company Code']]);
+  });
+
+  it('M29-10 a file with no Table and Field headers is refused and names what it found', () => {
+    const r = dictionaryGridFromBytes('s.csv', text('Foo,Bar\n1,2\n'));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.issues[0]!.message).toContain('Foo, Bar');
+    const x = dictionaryGridFromBytes('s.xlsx', xlsx([{ name: 'A', header: ['Foo', 'Bar'], rows: [['1', '2']] }]));
+    expect(x.ok).toBe(false);
+    if (!x.ok) expect(x.issues[0]!.message).toContain('Foo, Bar');
+  });
+
+  it('M29-11 another file type is refused and says which are supported', () => {
+    const r = dictionaryGridFromBytes('s.txt', text('a'));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.issues[0]!.message).toMatch(/\.xlsx.*\.csv/);
   });
 });

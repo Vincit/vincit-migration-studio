@@ -22,4 +22,5 @@ export {
   spreadsheetXmlText,
 } from './spreadsheetxml.js';
 export * from './dictionary.js';
+export * from './dictionary-grid.js';
 export * from './text-dictionary.js';

@@ -25,11 +25,15 @@ Target, Source suggestions, Source structure, Map, Test, Ready. The Sources step
 - Fix: an uploaded table list must not produce 108 identical rows with 0 fields (seen as `ANLA` x108). Table names are unique; fields come from the file.
 
 ## Step 3 Source structure (M29)
+Builds on the field dictionary import of M21 (`importFieldDictionary`, `state.dictionary`, `verifyTablePlan`), which today sits in the Sources step. It gets its own step and learns the richer columns.
 - Shows the needed tables from the finalized suggestions. **Download list of needed tables** and **Upload source structure**.
-- Version 1 requires two columns: Table and Field. Optional and stored when present: Type, Length, Key, Check table, Description.
-- Upload detects the header row and proposes which column means what from a list of aliases (for example TABNAME or Table; FIELDNAME or Field). The user corrects once and can save the column mapping as a named template for reuse.
-- Rows with field name `.INCLUDE` are skipped (project rule). A file with a table column and field column and nothing else is valid.
+- Required columns: Table and Field. Optional, stored when present: Description, Type, Length, Decimals, Key, Mandatory, Check table, Data element.
+- Column recognition by alias, so any system's export works: Table (TABNAME, Table, Table Name), Field (FIELDNAME, Field, Column), Description (DDTEXT, Description, Text), Type (DATATYPE, Type), Length (LENG, Length), Decimals (DECIMALS), Key (KEYFLAG, Key), Check table (CHECKTABLE). The upload proposes the match, the user corrects it once, and can save it as a named template for reuse. Explicit options of `importFieldDictionary` stay supported.
+- When a file has both an internal length (INTLEN) and a user-facing length (LENG), the user-facing one is used. Nothing in the engine knows these names; they are only aliases.
+- Rows with field name `.INCLUDE` (any name starting with a dot) are skipped, as today.
 - Status: "Received X of Y tables, N missing", with the missing tables listed. A partial set is allowed.
+- The Sources step keeps data files only, and its field dictionary upload is replaced by a link to this step.
+- Sample: `field_dictionary.xlsx` (15 tables, 1,107 rows, with DDTEXT, DATATYPE, LENG, DECIMALS). The first sample `field_dictionary_asset.xlsx` (no descriptions, INTLEN only) must still load.
 
 ## Step 4 Generated mapping (M30)
 Runs when the user leaves step 3 or presses Generate mapping.
@@ -42,6 +46,7 @@ Runs when the user leaves step 3 or presses Generate mapping.
 | Table structure not received | Left as suggested, marked "structure missing" |
 | User edited the row | Kept as edited |
 
+- Descriptions and types, when the structure has them, are used for the closest-field match (yellow), not only names.
 - Rules run first and need no Claude. Claude is used only for the yellow and red gaps, one job, structure only.
 - The result loads straight into Map and is also downloadable as the mapping sheet (SPEC-045 layout).
 - Version 1 is direct mapping only. Type and length checks, join proposals from check tables and routines are version 2.
@@ -58,7 +63,7 @@ Runs when the user leaves step 3 or presses Generate mapping.
 - AC-3 Finalize locks the list; Reopen warns when a mapping exists.
 - AC-4 A suggestions Excel downloaded and uploaded unchanged gives the same rows and tags.
 - AC-5 Uploading a table list never creates repeated identical rows.
-- AC-6 The asset sample `field_dictionary_asset.xlsx` loads as structure with 12 tables, `.INCLUDE` rows skipped, with no SAP-specific code.
+- AC-6 Both samples load as structure with no SAP-specific code: `field_dictionary_asset.xlsx` (12 tables, no descriptions) and `field_dictionary.xlsx` (15 tables, with descriptions, types and lengths); `.INCLUDE` rows are skipped; the user-facing length wins over the internal one.
 - AC-7 A second business object (Profit Center fixtures) goes through the same flow with no code change.
 - AC-8 Green, yellow, red and "structure missing" appear as in the table above; Claude is called only for gaps.
 - AC-9 The bridge light matches `/health`; restart needs confirmation and replaces the old process.

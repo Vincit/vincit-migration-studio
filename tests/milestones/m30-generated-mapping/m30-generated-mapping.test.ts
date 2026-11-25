@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { buildPayload } from '@mms/ai-harness';
 import { importFieldDictionaryRows, sourceFromDictionary, type FieldDictionary } from '@mms/file-import';
 import {
   autoImportTarget,
   buildFillRequest,
   createStudioState,
+  buildGapRequest,
   generationSummary,
+  suggestionGaps,
   itemsFromFill,
   mergeProposal,
   reduce,
@@ -141,5 +144,61 @@ describe('M30 generating the mapping', () => {
   it('M30-10 names that differ only in case still resolve', () => {
     const s = reduce(withStructure(suggested(true, ['t001', 'anla']), FULL), { type: 'mappingGenerated', at: AT });
     expect(s.project.mappingDefinition.mappings).toHaveLength(2);
+  });
+});
+
+const gapAnswer = (sheet: string, field: string, table: string, f: string) => ({
+  sheet,
+  field,
+  kind: 'direct' as const,
+  sources: [{ table, field: f }],
+  confidence: 'medium' as const,
+  rationale: 'closest field',
+});
+/** ANLN1 is suggested from ANLA.ANLN1 but ANLA has no such field: that is a gap. */
+const GAP_STRUCTURE = [
+  ['T001', 'BUKRS', '1', 'X', '4', 'Company Code'],
+  ['ANLA', 'ANLN1_NEW', '1', 'X', '12', 'Main Asset Number'],
+  ['ANLA', 'AKTIV', '2', '', '8', 'Capitalization date'],
+];
+
+describe('M30 near-misses', () => {
+  it('M30-11 a received table without the suggested field is a gap; a missing table and an edited row are not', () => {
+    const gaps = suggestionGaps(withStructure(suggested(), GAP_STRUCTURE));
+    expect(gaps.map((g) => `${g.sheet}.${g.field}`)).toEqual(['General.ANLN1']);
+    expect(suggestionGaps(withStructure(suggested(), [GAP_STRUCTURE[0]!]))).toEqual([]);
+    let s = suggested(false);
+    s = reduce(s, { type: 'suggestionEdited', sheet: 'General', field: 'ANLN1', sources: [{ table: 'ANLA', field: 'ANLN1' }], at: AT });
+    s = reduce(s, { type: 'suggestionsFinalized', at: AT });
+    expect(suggestionGaps(withStructure(s, GAP_STRUCTURE))).toEqual([]);
+  });
+
+  it('M30-12 the gap request holds only the gap fields and the tables they name, and passes the payload guard', () => {
+    const s = reduce(withStructure(suggested(), GAP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const req = buildGapRequest(s, { entity: 'Fixed Asset', system: 'SAP ECC 6.0' })!;
+    expect(req.target.sheets.flatMap((x) => x.fields.map((f) => f.name))).toEqual(['ANLN1']);
+    expect(req.sourceTables.map((x) => x.table)).toEqual(['ANLA']);
+    expect(req.sourceTables[0]!.fields.map((f) => f.name)).toEqual(['ANLN1_NEW', 'AKTIV']);
+    expect(buildPayload('propose-mapping', req).ok).toBe(true);
+    expect(buildGapRequest(withStructure(suggested(), FULL), { entity: 'x', system: 'y' })).toBeUndefined();
+  });
+
+  it('M30-13 a real answer is applied for review; an answer naming a field not in the structure is ignored (review focus)', () => {
+    const s = reduce(withStructure(suggested(), GAP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const before = s.project.mappingDefinition.mappings.length;
+    const bad = reduce(s, { type: 'gapsAnswered', items: [gapAnswer('General', 'ANLN1', 'ANLA', 'NOPE')], at: AT });
+    expect(bad.project.mappingDefinition.mappings).toHaveLength(before);
+    expect(suggestionGaps(bad)).toHaveLength(1);
+    const good = reduce(s, { type: 'gapsAnswered', items: [gapAnswer('General', 'ANLN1', 'ANLA', 'ANLN1_NEW')], at: AT });
+    expect(good.project.mappingDefinition.mappings).toHaveLength(before + 1);
+    expect(good.project.mappingDefinition.mappings.every((m) => m.status === 'needsReview')).toBe(true);
+    expect(good.proposal?.finalizedAt).toBe(AT);
+    expect(suggestionGaps(good)).toEqual([]);
+  });
+
+  it('M30-14 an answer never changes a row that is not a gap', () => {
+    const s = reduce(withStructure(suggested(), GAP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const after = reduce(s, { type: 'gapsAnswered', items: [gapAnswer('General', 'BUKRS', 'ANLA', 'AKTIV')], at: AT });
+    expect(after.proposal?.items.find((i) => i.field === 'BUKRS')?.sources).toEqual([{ table: 'T001', field: 'BUKRS' }]);
   });
 });

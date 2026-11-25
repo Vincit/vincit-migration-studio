@@ -20,7 +20,7 @@ import type { TablePlan } from './table-plan.js';
 import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal, type ProposalItem } from './proposal.js';
 import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } from './suggestions.js';
 import { mergeProposal } from './fill.js';
-import { generationBlock } from './generate.js';
+import { applyGapAnswers, generationBlock } from './generate.js';
 import { structureStatus } from './structure.js';
 import {
   markSnapshot,
@@ -121,6 +121,8 @@ export type StudioAction =
   | { type: 'suggestionsReopened' }
   /** Builds source datasets from the received structures, then applies the confident suggestions as mappings. */
   | { type: 'mappingGenerated'; at: string }
+  /** Claude's answers for suggestions that named a field the received structure does not have. */
+  | { type: 'gapsAnswered'; items: ProposalItem[]; at: string }
   /** Turns the direct proposals in these bands into "needs review" mappings. */
   | { type: 'proposalApplied'; bands: readonly Band[]; at: string }
   | { type: 'proposalApproved'; bands: readonly Band[]; at: string }
@@ -525,6 +527,13 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         at: action.at,
       });
       return reduce(withSource, { type: 'proposalApplied', bands: ['green', 'yellow'], at: action.at });
+    }
+
+    case 'gapsAnswered': {
+      const items = applyGapAnswers(state, action.items);
+      if (!items || !state.proposal) return state;
+      const next = { ...state, proposal: { ...state.proposal, items } };
+      return reduce(next, { type: 'proposalApplied', bands: ['green', 'yellow'], at: action.at });
     }
 
     case 'suggestionsReopened': {

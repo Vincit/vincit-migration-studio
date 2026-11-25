@@ -11,13 +11,15 @@ export interface SourceCandidate {
   reasons: string[];
 }
 
+/** Small words that say nothing about what a field is. */
+const STOP = new Set(['of', 'the', 'to', 'no', 'in', 'on', 'for', 'and', 'or', 'by', 'at', 'is']);
 const words = (s: string): Set<string> =>
   new Set(
     s
-      .toLowerCase()
       .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase()
       .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 1),
+      .filter((w) => w.length > 1 && !STOP.has(w)),
   );
 function overlap(a: string, b: string): number {
   const x = words(a);
@@ -41,12 +43,12 @@ export function candidateSources(project: Project, structureId: string, fieldId:
   if (!structure || !target) return [];
   const targetName = target.technicalName ?? target.displayName;
   const targetText = `${target.displayName} ${target.description ?? ''}`;
-  const usedBy = new Map<string, string>();
+  const usedBy = new Map<string, string[]>();
   for (const m of project.mappingDefinition.mappings) {
     const st = project.targetDefinition?.structures.find((s) => s.id === m.targetStructureId);
     const tf = st?.fields.find((f) => f.id === m.targetFieldId);
-    if (m.targetFieldId === fieldId || !tf) continue;
-    for (const r of m.sourceReferences) usedBy.set(r.fieldId, tf.displayName);
+    if ((m.targetStructureId === structureId && m.targetFieldId === fieldId) || !tf) continue;
+    for (const r of m.sourceReferences) usedBy.set(r.fieldId, [...(usedBy.get(r.fieldId) ?? []), tf.displayName]);
   }
   const out: SourceCandidate[] = [];
   for (const ds of project.sourceDefinitions.flatMap((s) => s.datasets)) {
@@ -69,7 +71,7 @@ export function candidateSources(project: Project, structureId: string, fieldId:
         } else reasons.push(`Longer than the target (${f.length} to ${target.length}).`);
       } else score += 0.05;
       const used = usedBy.get(f.id);
-      if (used) reasons.push(`Already used for ${used}.`);
+      if (used) reasons.push(`Already used for ${used.join(', ')}.`);
       out.push({
         datasetId: ds.id,
         datasetName: ds.name,

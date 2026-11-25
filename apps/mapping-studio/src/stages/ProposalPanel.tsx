@@ -65,9 +65,10 @@ export function ProposalPanel() {
             plan: state.tablePlan,
             dictionary: state.dictionary,
             memory: (item) => memoryEvidence(stores, entity, item),
+            waitingForStructure: state.proposal?.finalizedAt !== undefined,
           })
         : [],
-    [proposal, state.project, state.tablePlan, state.dictionary, stores, entity],
+    [proposal, state.project, state.tablePlan, state.dictionary, stores, entity, state.proposal?.finalizedAt],
   );
   const graph = useMemo(() => buildGraph([stores.customer, stores.general]), [stores]);
   const remembered = stores.customer.decisions.length + stores.general.decisions.length;

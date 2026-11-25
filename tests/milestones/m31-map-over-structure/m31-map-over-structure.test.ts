@@ -79,3 +79,23 @@ describe('M31 candidate source fields', () => {
     expect(top.reasons.join(' ')).toContain('Already used for Posting Date');
   });
 });
+
+describe('M31 candidate words', () => {
+  it('M31-13 camelCase names match words, and small words do not count', () => {
+    const s = project([
+      ['T1', 'ProfitCenter', '1', '10', ''],
+      ['T1', 'DOB', '2', '8', 'Date of birth'],
+    ]);
+    const { structureId, fieldId } = ids(s, 'Company Code');
+    expect(candidateSources(s.project, structureId, fieldId)).toEqual([]);
+    const t = autoImportTarget({ name: 't.csv', content: 'Structure,Field,Type,Length,Importance,Key\nG,Profit Center,Text,10,,\nG,Name of the company,Text,35,,' }, 'X');
+    if (!t.ok) throw new Error('target');
+    const s2 = reduce(s, { type: 'targetLoaded', target: t.value.target, at: AT });
+    const st = s2.project.targetDefinition!.structures[0]!;
+    const pc = st.fields.find((f) => f.displayName === 'Profit Center')!;
+    const nm = st.fields.find((f) => f.displayName === 'Name of the company')!;
+    expect(candidateSources(s2.project, st.id, pc.id)[0]?.fieldName).toBe('ProfitCenter');
+    expect(candidateSources(s2.project, st.id, nm.id).map((c) => c.fieldName)).not.toContain('DOB');
+  });
+});
+

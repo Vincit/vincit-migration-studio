@@ -95,4 +95,14 @@ test.describe('Map over structure-only tables (M31)', () => {
     await page.getByTestId('generate-open-map').click();
     await expect(page.getByTestId('map-waiting')).toContainText('CEPC_BUKRS');
   });
+
+  test('the Map says when tables were not updated because a rebuild would remove something (review #2a)', async ({ page }) => {
+    await prefilled(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('cepc.csv', 'TABNAME,FIELDNAME\nCEPC,PRCTR'));
+    await page.getByTestId('generate-open-map').click();
+    await expect(page.getByTestId('map-waiting')).toContainText('not updated');
+    await expect(page.getByTestId('map-waiting')).toContainText('Profit Center.Valid From');
+    await expect(page.getByTestId('stage-map-summary')).toContainText('3 of 6 fields mapped');
+  });
 });
+

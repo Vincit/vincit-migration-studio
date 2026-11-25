@@ -19,7 +19,7 @@ import {
   structureStatus,
   suggestionGaps,
 } from '@mms/studio-model';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileButton, Section } from '../components/common';
 import { useStudio } from '../context';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
@@ -162,11 +162,20 @@ export function StructureStage() {
 
   const summary = generationSummary(state);
   const gaps = suggestionGaps(state);
-  const removals = generationRemovals(state);
+  // These simulate a rebuild or build a request: not on every keystroke elsewhere on the screen.
+  const removals = useMemo(
+    () => generationRemovals(state),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.project, state.dictionary, state.tablePlan, state.proposal],
+  );
   const hasStructureSource = state.project.sourceDefinitions.some((x) => x.id === 'src-source-structure');
   const gapRequest = () =>
     buildGapRequest(state, { entity: state.project.businessEntity || state.project.name, system: 'the source system' });
-  const gapKey = JSON.stringify(gapRequest() ?? null);
+  const gapKey = useMemo(
+    () => JSON.stringify(gapRequest() ?? null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.project, state.dictionary, state.tablePlan, state.proposal],
+  );
   // A preview counts only while the request it showed is still the request that would be sent.
   const gapPreview = shown && shown.key === gapKey ? shown.preview : undefined;
   const gapBlock =
@@ -181,7 +190,7 @@ export function StructureStage() {
   const showGapPreview = async () => {
     const req = gapRequest();
     if (!req) {
-      setMessage({ intent: 'warning', text: 'Nothing to send yet. Apply the structure first so the new tables are included.' });
+      setMessage({ intent: 'warning', text: 'Nothing to send yet: the source tables for these suggestions are not built. Check the warning above about what a rebuild would remove.' });
       return;
     }
     setGapBusy(true);
@@ -223,7 +232,11 @@ export function StructureStage() {
 
   const downloadMapping = () => {
     if (!state.proposal) return;
-    const scored = scoreProposal(state.project, state.proposal, { plan: state.tablePlan, dictionary: state.dictionary });
+    const scored = scoreProposal(state.project, state.proposal, {
+      plan: state.tablePlan,
+      dictionary: state.dictionary,
+      waitingForStructure: true,
+    });
     const out = mappingSheetWorkbook(state.project, state.proposal, scored, state.tablePlan);
     if (out.ok) downloadFile('Mapping_Sheet.xlsx', out.value.bytes, MIME['xlsx']!);
   };
@@ -324,8 +337,9 @@ export function StructureStage() {
         {removals.length > 0 && (
           <MessageBar intent="warning" data-testid="generate-removals">
             <MessageBarBody>
-              Rebuilding the source tables would remove {removals.length} mappings whose source field is no longer in
-              the structure: {removals.join(', ')}.{' '}
+              Some structure changed in a way that would remove {removals.length} things that depend on it (a field or
+              table that is no longer in the structure or the suggestions). Nothing was removed; the tables that lose
+              nothing were updated. Would be removed: {removals.join('; ')}.{' '}
               <Button
                 size="small"
                 onClick={() => {

@@ -30,15 +30,20 @@ export function targetFieldKeys(project: Project): Set<string> {
   );
 }
 
+/** A row after the user changed its sources: marked edited, and no longer "chosen by Claude". */
+function byUser(i: ProposalItem, sources: Source[]): ProposalItem {
+  const row: ProposalItem = { ...i, sources, kind: kindAfter(i.kind, sources.length), edited: true };
+  delete row.viaGap;
+  return row;
+}
+
 /** The user changes where a target field comes from. The row is marked edited. A finalized list is not changed. */
 export function editSuggestion(p: Proposal, sheet: string, field: string, sources: Source[]): Proposal {
   if (p.finalizedAt) return p;
   if (!p.items.some((i) => i.sheet === sheet && i.field === field)) return p;
   return {
     ...p,
-    items: p.items.map((i) =>
-      i.sheet === sheet && i.field === field ? { ...i, sources, kind: kindAfter(i.kind, sources.length), edited: true } : i,
-    ),
+    items: p.items.map((i) => (i.sheet === sheet && i.field === field ? byUser(i, sources) : i)),
   };
 }
 
@@ -76,7 +81,7 @@ export function applyCorrections(
     }
     const current = items[at]!;
     if (same(current.sources, u.sources)) continue;
-    items[at] = { ...current, sources: u.sources, kind: kindAfter(current.kind, u.sources.length), edited: true };
+    items[at] = byUser(current, u.sources);
     changed += 1;
   }
   const base = existing ?? { origin: uploaded.origin, createdAt: uploaded.createdAt };

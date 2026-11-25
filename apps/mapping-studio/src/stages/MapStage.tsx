@@ -17,7 +17,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { computeCompleteness, type TargetStructure } from '@mms/mapping-core';
-import { structureStatus, type RowFilter } from '@mms/studio-model';
+import { generationRemovals, structureStatus, type RowFilter } from '@mms/studio-model';
 import { useMemo, useRef, useState } from 'react';
 import { stamp } from '@mms/workspace-files';
 import { Section } from '../components/common';
@@ -95,7 +95,15 @@ export function MapStage() {
   const selected = rows.find((r) => r.key === selectedKey);
 
   // Information, never an error: mapping needs neither the missing structures nor any data.
+  const pendingRebuild = useMemo(
+    () => generationRemovals(state),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.project, state.dictionary, state.tablePlan, state.proposal],
+  );
   const waiting: string[] = [];
+  if (pendingRebuild.length > 0) {
+    waiting.push(`Some source tables are not updated to the new structure yet, because that would remove ${pendingRebuild.length} things (${pendingRebuild.join('; ')}). Decide in Source structure.`);
+  }
   const missingStructure = structureStatus(state.tablePlan, state.dictionary).missing;
   if (state.proposal?.finalizedAt && missingStructure.length > 0) {
     waiting.push(`Waiting for structure: ${missingStructure.join(', ')}.`);

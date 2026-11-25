@@ -30,10 +30,16 @@ export function generationSummary(state: StudioState): GenerationSummary {
   const counts = { green: 0, yellow: 0, red: 0, na: 0, awaitingStructure: 0 };
   const tables = new Set((state.dictionary?.entries ?? []).map((e) => up(e.table)));
   if (state.proposal) {
-    for (const s of scoreProposal(state.project, state.proposal, { plan: state.tablePlan, dictionary: state.dictionary })) {
+    for (const s of scoreProposal(state.project, state.proposal, {
+      plan: state.tablePlan,
+      dictionary: state.dictionary,
+      waitingForStructure: true,
+    })) {
       // A suggestion naming a table with no structure yet is waiting, whatever its provisional score.
-      const waiting = s.item.sources.some((x) => !tables.has(up(x.table)));
-      if (waiting && s.band !== 'na') counts.awaitingStructure++;
+      const waiting =
+        (s.item.kind === 'direct' || s.item.kind === 'combine') && s.item.sources.some((x) => !tables.has(up(x.table)));
+      // A definite problem in a received table stays red even if another source of the row is still waiting.
+      if (waiting && s.band !== 'red') counts.awaitingStructure++;
       else counts[s.band]++;
     }
   }

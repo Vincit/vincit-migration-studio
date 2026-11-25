@@ -181,6 +181,11 @@ export function scoreProposal(
     dictionary?: FieldDictionary | undefined;
     /** Approved before? Returns how often and from which layer. */
     memory?: ((item: ProposalItem) => { count: number; layer: string } | undefined) | undefined;
+    /**
+     * The suggestions are final and structures are being provided: a row whose table has no structure yet is
+     * waiting (band na), not scored from Claude's own confidence.
+     */
+    waitingForStructure?: boolean | undefined;
   } = {},
 ): ScoredItem[] {
   const target = project.targetDefinition;
@@ -208,6 +213,7 @@ export function scoreProposal(
     let sf: SourceField | undefined;
     const missing: string[] = [];
     let unknown = 0;
+    const unknownTables = new Set<string>();
     for (const s of item.sources) {
       const d = datasets.find((x) => up(x.name) === up(s.table));
       const f = d?.fields.find((x) => up(sourceName(x)) === up(s.field) || up(x.displayName) === up(s.field));
@@ -222,6 +228,7 @@ export function scoreProposal(
         missing.push(`${s.table}.${s.field}`);
       } else {
         unknown++;
+        unknownTables.add(s.table);
       }
     }
     if (missing.length > 0) {
@@ -230,6 +237,15 @@ export function scoreProposal(
         band: 'red',
         score: 0.2,
         reasons: missing.map((m) => `${m} is not in that table's structure. Check the name.`),
+        alreadyMapped,
+      };
+    }
+    if (unknown > 0 && extras.waitingForStructure) {
+      return {
+        item,
+        band: 'na',
+        score: 0,
+        reasons: [`Waiting for the structure of ${[...unknownTables].join(', ')}. Nothing to check against yet.`],
         alreadyMapped,
       };
     }
@@ -293,7 +309,7 @@ export function scoreProposal(
     if (item.viaGap) {
       // A guess for a near-miss never looks like a rule-based match.
       if (band === 'green') band = 'yellow';
-      reasons.push(`Claude chose this as the closest match: ${item.rationale}`);
+      reasons.push(item.rationale ? `Claude chose this as the closest match: ${item.rationale}` : 'Claude chose this as the closest match.');
     }
     return {
       item,

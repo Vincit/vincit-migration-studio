@@ -243,7 +243,8 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       const oldIds = new Set(old?.datasets.map((d) => d.id as string) ?? []);
       let enriched = source;
       let dictDiagnostics: readonly Diagnostic[] = [];
-      if (state.dictionary) {
+      // Tables built from structure already come from the dictionary, by name; column order must not relabel them.
+      if (state.dictionary && source.id !== STRUCTURE_SOURCE_ID) {
         const applied = applyFieldDictionary(source, state.dictionary);
         enriched = applied.source;
         dictDiagnostics = applied.diagnostics;
@@ -520,24 +521,24 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
     case 'suggestionsFinalized': {
       if (!state.proposal || state.proposal.items.length === 0 || state.proposal.finalizedAt) return state;
       const proposal = { ...state.proposal, finalizedAt: action.at };
-      return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+      const next = { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+      // Structure that is already there becomes source tables as soon as the suggestions are final.
+      return reduce(next, { type: 'structureApplied', at: action.at });
     }
 
     case 'structureApplied': {
       if (generationBlock(state) !== undefined || !state.dictionary) return state;
-      // Rebuilding the structure tables would remove mappings whose source field left the structure: only when asked.
-      if (action.force !== true && generationRemovals(state).length > 0) return state;
-      const received = structureStatus(state.tablePlan, state.dictionary).received;
       return reduce(state, {
         type: 'sourceAdded',
-        imported: sourceFromDictionary(state.dictionary, received),
+        imported: structureImport(state, action.force === true),
         at: action.at,
       });
     }
 
     case 'mappingGenerated': {
+      // Pre-fill needs the tables rebuilt in full; with mappings that would be lost it waits for the user's go-ahead.
+      if (generationBlock(state) !== undefined || (action.force !== true && generationRemovals(state).length > 0)) return state;
       const withSource = reduce(state, { type: 'structureApplied', at: action.at, ...(action.force ? { force: true } : {}) });
-      if (withSource === state) return state;
       return reduce(withSource, { type: 'proposalApplied', bands: ['green', 'yellow'], at: action.at });
     }
 
@@ -686,9 +687,28 @@ function carryDescriptions(next: SourceDefinition, old: SourceDefinition): Sourc
 }
 
 /**
- * The target fields (as "Sheet.Field") whose mappings would be removed if the mapping were generated again,
- * because the field they read from is no longer in the received structure. Empty when nothing would be lost or when
- * generating is not possible yet.
+ * The source tables built from the received structures. Normally only tables that lose nothing are replaced: a table
+ * that would lose a field (or is no longer received) keeps its earlier shape until the user confirms, so mappings
+ * and joins that read from it stay valid. With `force` everything is rebuilt.
+ */
+function structureImport(state: StudioState, force: boolean): ImportedSource {
+  const received = structureStatus(state.tablePlan, state.dictionary).received;
+  const full = sourceFromDictionary(state.dictionary!, received);
+  const old = state.project.sourceDefinitions.find((s) => s.id === STRUCTURE_SOURCE_ID);
+  if (force || !old) return full;
+  const fresh = new Map(full.source.datasets.map((d) => [d.id as string, d] as const));
+  const datasets = old.datasets.map((o) => {
+    const n = fresh.get(o.id);
+    fresh.delete(o.id);
+    return n && o.fields.every((f) => n.fields.some((x) => x.id === f.id)) ? n : o;
+  });
+  return { ...full, source: { ...full.source, datasets: [...datasets, ...fresh.values()] } };
+}
+
+/**
+ * What rebuilding the source tables in full would lose, in words: the target fields whose mappings would be
+ * removed (as "Sheet.Field"), confirmed joins (as "Join A to B"), and row generation settings of a target
+ * structure (as "Row generation of S"). Empty when nothing would be lost or when generating is not possible yet.
  */
 export function generationRemovals(state: StudioState): string[] {
   if (generationBlock(state) !== undefined || !state.dictionary) return [];
@@ -703,7 +723,19 @@ export function generationRemovals(state: StudioState): string[] {
   for (const st of state.project.targetDefinition?.structures ?? []) {
     for (const f of st.fields) names.set(`${st.id}/${f.id}`, `${st.displayName}.${f.technicalName ?? f.displayName}`);
   }
-  return state.project.mappingDefinition.mappings
+  const lost = state.project.mappingDefinition.mappings
     .filter((m) => !keep.has(`${m.targetStructureId}/${m.targetFieldId}`))
     .map((m) => names.get(`${m.targetStructureId}/${m.targetFieldId}`) ?? `${m.targetStructureId}/${m.targetFieldId}`);
+  const datasetName = new Map(state.project.sourceDefinitions.flatMap((s) => s.datasets).map((d) => [d.id as string, d.name] as const));
+  const relKept = new Set(after.project.mappingDefinition.relationships.map((r) => r.id as string));
+  const joins = state.project.mappingDefinition.relationships
+    .filter((r) => r.status === 'confirmed' && !relKept.has(r.id as string))
+    .map((r) => `Join ${datasetName.get(r.leftDatasetId) ?? r.leftDatasetId} to ${datasetName.get(r.rightDatasetId) ?? r.rightDatasetId}`);
+  const generations = (state.project.targetDefinition?.structures ?? [])
+    .filter((st) => {
+      const next = after.project.targetDefinition?.structures.find((x) => x.id === st.id);
+      return st.generation !== undefined && JSON.stringify(st.generation) !== JSON.stringify(next?.generation);
+    })
+    .map((st) => `Row generation of ${st.displayName}`);
+  return [...lost, ...joins, ...generations];
 }

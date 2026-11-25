@@ -8,6 +8,8 @@ import {
   buildGapRequest,
   generationRemovals,
   scoreProposal,
+  editSuggestion,
+  applyCorrections,
   generationSummary,
   suggestionGaps,
   itemsFromFill,
@@ -291,7 +293,7 @@ describe('M31 structure tables without pre-fill', () => {
     expect(reduce(open, { type: 'structureApplied', at: AT })).toBe(open);
   });
 
-  it('M31-07 applying the structure refuses to drop a mapping unless forced', () => {
+  it('M31-07 applying the structure keeps every mapping unless forced', () => {
     const base = reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
     const changed = reduce(base, {
       type: 'dictionaryLoaded',
@@ -299,8 +301,103 @@ describe('M31 structure tables without pre-fill', () => {
       diagnostics: [],
       at: AT,
     });
-    expect(reduce(changed, { type: 'structureApplied', at: AT })).toBe(changed);
+    const kept = reduce(changed, { type: 'structureApplied', at: AT });
+    expect(kept.project.mappingDefinition.mappings).toHaveLength(base.project.mappingDefinition.mappings.length);
     const forced = reduce(changed, { type: 'structureApplied', at: AT, force: true });
     expect(forced.project.mappingDefinition.mappings).toHaveLength(base.project.mappingDefinition.mappings.length - 1);
+  });
+});
+
+describe('M31 review fixes', () => {
+  const generated = () => reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
+
+  it('M31-08 with finalized suggestions a row whose table has no structure is waiting (na), not green (review #1)', () => {
+    const s = withStructure(suggested(), [FULL[0]!]);
+    const scored = scoreProposal(s.project, s.proposal!, { plan: s.tablePlan, dictionary: s.dictionary, waitingForStructure: true });
+    const anln1 = scored.find((x) => x.item.field === 'ANLN1')!;
+    expect(anln1.band).toBe('na');
+    expect(anln1.reasons.join(' ')).toContain('Waiting for the structure of ANLA');
+    const old = scoreProposal(s.project, s.proposal!, { plan: s.tablePlan, dictionary: s.dictionary });
+    expect(old.find((x) => x.item.field === 'ANLN1')!.band).not.toBe('na');
+  });
+
+  it('M31-09 a refused rebuild still builds the tables that lose nothing, and keeps the others as they were (review #2a)', () => {
+    const base = generated();
+    const changed = reduce(base, {
+      type: 'dictionaryLoaded',
+      dictionary: dict([
+        ['T001', 'BUKRS', '1', 'X', '4', 'Company Code'],
+        ['T001', 'BUTXT', '2', '', '25', 'Name'],
+        ['ANLA', 'OTHER', '1', '', '8', 'Other'],
+      ]),
+      diagnostics: [],
+      at: AT,
+    });
+    const after = reduce(changed, { type: 'structureApplied', at: AT });
+    const ds = (n: string) => after.project.sourceDefinitions.find((x) => x.id === 'src-source-structure')!.datasets.find((d) => d.name === n)!;
+    expect(ds('T001').fields.map((f) => f.technicalName)).toEqual(['BUKRS', 'BUTXT']);
+    expect(ds('ANLA').fields.map((f) => f.technicalName)).toEqual(['ANLN1']);
+    expect(after.project.mappingDefinition.mappings).toHaveLength(base.project.mappingDefinition.mappings.length);
+    expect(generationRemovals(after)).toEqual(['General.ANLN1']);
+  });
+
+  it('M31-10 finalizing again builds the tables for structure that is already there (review #2b)', () => {
+    const s = withStructure(suggested(false), FULL);
+    const f = reduce(s, { type: 'suggestionsFinalized', at: AT });
+    expect(f.project.sourceDefinitions.find((x) => x.id === 'src-source-structure')?.datasets).toHaveLength(2);
+  });
+
+  it('M31-11 a confirmed join whose key field leaves the structure is listed before it is dropped (review #3)', () => {
+    const base = reduce(withStructure(suggested(), [...FULL, ['ANLA', 'BUKRS', '2', '', '4', 'Company Code']]), { type: 'structureApplied', at: AT });
+    const withJoin = {
+      ...base,
+      project: {
+        ...base.project,
+        mappingDefinition: {
+          ...base.project.mappingDefinition,
+          relationships: [
+            {
+              id: 'rel-1',
+              leftDatasetId: 'ds-struct-ANLA',
+              rightDatasetId: 'ds-struct-T001',
+              keys: [{ leftFieldId: 'f-struct-ANLA-BUKRS', rightFieldId: 'f-struct-T001-BUKRS' }],
+              cardinality: 'manyToOne',
+              joinType: 'inner',
+              status: 'confirmed',
+            },
+          ],
+        },
+      },
+    } as unknown as StudioState;
+    const changed = reduce(withJoin, { type: 'dictionaryLoaded', dictionary: dict(FULL), diagnostics: [], at: AT });
+    expect(generationRemovals(changed).join(' ')).toContain('ANLA');
+    const after = reduce(changed, { type: 'structureApplied', at: AT });
+    expect(after.project.mappingDefinition.relationships).toHaveLength(1);
+    const forced = reduce(changed, { type: 'structureApplied', at: AT, force: true });
+    expect(forced.project.mappingDefinition.relationships).toHaveLength(0);
+  });
+
+  it('M31-12 a row the user edits is no longer marked as chosen by Claude (review #4)', () => {
+    const base = reduce(withStructure(suggested(), GAP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const answered = reduce(base, { type: 'gapsAnswered', items: [gapAnswer('General', 'ANLN1', 'ANLA', 'ANLN1_NEW')], at: AT });
+    const row = answered.proposal!.items.find((i) => i.field === 'ANLN1')!;
+    expect(row.viaGap).toBe(true);
+    const unlocked = { ...answered.proposal! };
+    delete unlocked.finalizedAt;
+    const edited = editSuggestion(unlocked, 'General', 'ANLN1', [{ table: 'ANLA', field: 'AKTIV' }]);
+    expect(edited.items.find((i) => i.field === 'ANLN1')!.viaGap).toBeUndefined();
+    const corrected = applyCorrections(unlocked, { ...unlocked, items: [{ ...row, sources: [{ table: 'ANLA', field: 'AKTIV' }] }] });
+    expect(corrected.proposal.items.find((i) => i.field === 'ANLN1')!.viaGap).toBeUndefined();
+  });
+
+  it('M31-14 a row with a definite problem in a received table is red, not waiting, even if another source waits (review minor 5)', () => {
+    const s = withStructure(suggested(), [FULL[0]!]);
+    const proposal = {
+      ...s.proposal!,
+      items: s.proposal!.items.map((i) => (i.field === 'BUKRS' ? { ...i, kind: 'combine' as const, sources: [{ table: 'T001', field: 'NOPE' }, { table: 'ANLA', field: 'X' }] } : i)),
+    };
+    const counts = generationSummary({ ...s, proposal }).counts;
+    expect(counts.red).toBe(1);
+    expect(counts.awaitingStructure).toBe(1);
   });
 });

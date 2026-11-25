@@ -217,24 +217,34 @@ function EditorBody({
             </MessageBar>
           )}
 
-          {draft?.type === 'direct' && candidates.length > 0 && (
+          {draft?.type === 'direct' && !row.mapping && (
             <div data-testid="candidates">
               <Text weight="semibold">Suggested sources</Text>
+              {candidates.length === 0 && (
+                <Text className={s.muted} data-testid="candidates-empty">
+                  No source field with a similar name or description was found.
+                </Text>
+              )}
               <div className={s.meta}>
-                {candidates.map((c, n) => (
-                  <Button
-                    key={c.fieldId}
-                    size="small"
-                    title={c.reasons.join(' ')}
-                    data-testid={`candidate-${n}`}
-                    onClick={() =>
-                      setDraft({ ...draft, source: { datasetId: c.datasetId, fieldId: c.fieldId } } as MappingDraft)
-                    }
-                  >
-                    {c.datasetName}.{c.fieldName}
-                    {c.description ? ` (${c.description})` : ''}
-                  </Button>
-                ))}
+                {candidates.map((c, n) => {
+                  const used = c.reasons.find((r) => r.startsWith('Already used'));
+                  return (
+                    <span key={c.fieldId}>
+                      <Button
+                        size="small"
+                        title={c.reasons.join(' ')}
+                        data-testid={`candidate-${n}`}
+                        onClick={() =>
+                          setDraft({ ...draft, source: { datasetId: c.datasetId, fieldId: c.fieldId } } as MappingDraft)
+                        }
+                      >
+                        {c.datasetName}.{c.fieldName}
+                        {c.description ? ` (${c.description})` : ''}
+                      </Button>
+                      {used && <Text size={200} className={s.muted}> {used}</Text>}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}

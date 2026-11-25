@@ -20,4 +20,5 @@ export * from './fill.js';
 export * from './suggestions.js';
 export * from './structure.js';
 export * from './generate.js';
+export * from './candidates.js';
 export * from './column-templates.js';

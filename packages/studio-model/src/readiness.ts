@@ -6,7 +6,7 @@ export const STAGES = ['target', 'tables', 'sources', 'map', 'test', 'ready'] as
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Record<Stage, string> = {
   target: 'Target',
-  tables: 'Tables',
+  tables: 'Source suggestions',
   sources: 'Sources',
   map: 'Map',
   test: 'Test',
@@ -63,7 +63,15 @@ export function stageStatuses(
   // Tables is a helper step: it never blocks Ready, so projects made without it stay valid.
   const plan = state.tablePlan;
   const loadedNames = datasets.map((d) => d.name);
-  const tables: StageStatus = !plan
+  const suggestions = state.proposal;
+  const tables: StageStatus = suggestions
+    ? suggestions.finalizedAt
+      ? { state: 'complete', summary: `${plural(plan?.tables.length ?? 0, 'table')}, finalized` }
+      : {
+          state: 'attention',
+          summary: `${plural(suggestions.items.length, 'row')} answered, finalize the suggestions`,
+        }
+    : !plan
     ? { state: 'notStarted', summary: 'Source tables not found yet' }
     : plan.status === 'proposed'
       ? {

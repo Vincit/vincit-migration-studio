@@ -21,7 +21,7 @@ test.describe('Tables stage (M20)', () => {
     const labels = await page.locator('nav[aria-label="Stages"] button').allInnerTexts();
     expect(labels.map((l) => l.split('\n')[0])).toEqual([
       '1. Target',
-      '2. Tables',
+      '2. Source suggestions',
       '3. Sources',
       '4. Map',
       '5. Test',

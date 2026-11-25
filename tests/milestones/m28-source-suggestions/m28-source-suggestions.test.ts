@@ -10,6 +10,8 @@ import {
   mergeProposal,
   ProposalSchema,
   reduce,
+  STAGE_LABELS,
+  stageStatuses,
   tablePlanFromProposal,
   tablePlanFromRows,
   type Proposal,
@@ -182,5 +184,18 @@ describe('M28 the table list reader', () => {
       expect(r.plan.tables[0]).toMatchObject({ table: 'ANLA', description: 'Asset master' });
       expect(r.plan.tables[0]!.fieldsToExtract).toEqual(['ANLN1', 'BUKRS', 'AKTIV']);
     }
+  });
+});
+
+describe('M28 the stage follows finalize', () => {
+  it('M28-13 the stage is called Source suggestions', () => {
+    expect(STAGE_LABELS.tables).toBe('Source suggestions');
+  });
+
+  it('M28-14 answered but not finalized needs attention; finalized is complete', () => {
+    const open = stageStatuses(withProposal()).tables;
+    expect(open).toEqual({ state: 'attention', summary: '3 rows answered, finalize the suggestions' });
+    const done = stageStatuses(reduce(withProposal(), { type: 'suggestionsFinalized', at: AT })).tables;
+    expect(done).toEqual({ state: 'complete', summary: '1 table, finalized' });
   });
 });

@@ -38,7 +38,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M27 ✅ | Fill the Field List with Claude | 046 | The Field List goes to Claude in chunks; every field comes back with source Table, Field and Comments; the table list is built from the answers; failed chunks continue; filled sheet downloads. |
 | M28 ✅ | Source suggestions step | 047 | Tables step becomes Source suggestions: inline edit, Download (Excel) and Upload my corrections on one screen, Finalize and Reopen, "Edited by you" rows kept. Upload table list removed; repeated-row upload bug fixed. |
 | M29 ✅ | Source structure step | 047 | Own step built on the M21 dictionary import: Table and Field required; Description, Type, Length, Decimals, Key, Check table optional; alias column recognition and saved templates; `.INCLUDE` skipped; received X of Y with missing tables listed. Sources keeps data files only. |
-| M30 | Generated mapping | 047 | Finalized suggestions plus structures give the mapping: green, yellow, red, structure missing; Claude only for gaps; user edits win; loads into Map and downloads as the mapping sheet. Works on a second business object with no code change. |
+| M30 ✅ | Generated mapping | 047 | Finalized suggestions plus structures give the mapping: green, yellow, red, structure missing; Claude only for gaps; user edits win; loads into Map and downloads as the mapping sheet. Works on a second business object with no code change. |
 | M31 | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |
 
 ## Decisions already made

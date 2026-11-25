@@ -1,4 +1,4 @@
-import { Button, Input, MessageBar, MessageBarBody, Select, Text, makeStyles, tokens } from '@fluentui/react-components';
+import { Button, Input, MessageBar, MessageBarBody, Select, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
 import {
   detectDictionaryColumns,
   dictionaryGridFromBytes,
@@ -7,11 +7,22 @@ import {
   type DictionaryColumns,
   type FieldDictionary,
 } from '@mms/file-import';
-import { applyTemplate, matchTemplate, structureStatus } from '@mms/studio-model';
-import { useState } from 'react';
+import {
+  applyTemplate,
+  buildGapRequest,
+  generationSummary,
+  matchTemplate,
+  proposalFromClaude,
+  scoreProposal,
+  structureStatus,
+  suggestionGaps,
+} from '@mms/studio-model';
+import { useEffect, useState } from 'react';
 import { FileButton, Section } from '../components/common';
 import { useStudio } from '../context';
+import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
 import { loadTemplates, saveTemplate } from '../lib/column-templates';
+import { mappingSheetWorkbook } from '../lib/sheets';
 import { tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
 
@@ -55,7 +66,18 @@ export function StructureStage() {
   const [chosen, setChosen] = useState<Partial<DictionaryColumns>>({});
   /** What was loaded before this file, so correcting a column never leaves tables from a wrong reading behind. */
   const [base, setBase] = useState<FieldDictionary | undefined>();
+  const [generated, setGenerated] = useState(false);
+  const [bridge, setBridge] = useState<boolean | undefined>();
+  const [gapPreview, setGapPreview] = useState<BridgePreview | undefined>();
+  const [gapBusy, setGapBusy] = useState(false);
   const [templateName, setTemplateName] = useState('');
+  useEffect(() => {
+    let live = true;
+    void bridgeAvailable().then((ok) => live && setBridge(ok));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [message, setMessage] = useState<{ intent: 'error' | 'warning' | 'info'; text: string } | undefined>();
 
   const load = (rows: string[][], fileName: string, columns: Partial<DictionaryColumns>, before = base): boolean => {
@@ -135,6 +157,62 @@ export function StructureStage() {
     load(grid.rows, grid.fileName, next);
   };
 
+  const summary = generationSummary(state);
+  const gaps = suggestionGaps(state);
+  const hasStructureSource = state.project.sourceDefinitions.some((x) => x.id === 'src-source-structure');
+  const gapRequest = () =>
+    buildGapRequest(state, { entity: state.project.businessEntity || state.project.name, system: 'SAP ECC 6.0' });
+  const gapBlock =
+    bridge !== true
+      ? 'The Claude bridge is not running. Start it with npm run bridge.'
+      : gapBusy
+        ? 'Claude is working.'
+        : !gapPreview
+          ? 'Press "Show what will be sent" first, so you see what Claude receives.'
+          : undefined;
+
+  const showGapPreview = async () => {
+    const req = gapRequest();
+    if (!req) return;
+    setGapBusy(true);
+    try {
+      const p = await previewProposeMapping(req);
+      if (p.ok) setGapPreview(p);
+      else setMessage({ intent: 'error', text: p.error });
+    } catch (e) {
+      setMessage({ intent: 'error', text: (e as Error).message });
+    } finally {
+      setGapBusy(false);
+    }
+  };
+
+  const runGaps = async () => {
+    const req = gapRequest();
+    if (!req) return;
+    setGapBusy(true);
+    setGapPreview(undefined);
+    try {
+      const r = await runProposeMapping(req);
+      if (r.status === 'refused') throw new Error(r.error);
+      const at = new Date().toISOString();
+      const read = proposalFromClaude(r.output, at);
+      if (!read.ok) throw new Error(`Claude's answer could not be used: ${read.error}`);
+      send({ type: 'gapsAnswered', items: read.proposal.items });
+      setMessage({ intent: 'info', text: 'Claude looked at the near-misses. Answers that name a real field were applied for review.' });
+    } catch (e) {
+      setMessage({ intent: 'error', text: (e as Error).message });
+    } finally {
+      setGapBusy(false);
+    }
+  };
+
+  const downloadMapping = () => {
+    if (!state.proposal) return;
+    const scored = scoreProposal(state.project, state.proposal, { plan: state.tablePlan, dictionary: state.dictionary });
+    const out = mappingSheetWorkbook(state.project, state.proposal, scored, state.tablePlan);
+    if (out.ok) downloadFile('Mapping_Sheet.xlsx', out.value.bytes, MIME['xlsx']!);
+  };
+
   const downloadList = () => {
     if (!plan) return;
     const out = tablePlanWorkbook(plan, state.project.targetDefinition?.name ?? state.project.name);
@@ -198,6 +276,76 @@ export function StructureStage() {
           <Text size={200} data-testid="structure-fields-summary">
             {entries.length} fields in {tables} tables, {described} with a description
           </Text>
+        )}
+        <Text weight="semibold">Generate mapping</Text>
+        <Text size={200} className={s.muted}>
+          Builds the source tables from the structure (no data needed) and maps your suggestions onto them. Rows you
+          edited are kept. Mappings are created for review; nothing is approved.
+        </Text>
+        <div className={s.row}>
+          <Button
+            appearance="primary"
+            disabled={!summary.ready}
+            onClick={() => {
+              send({ type: 'mappingGenerated' });
+              setGenerated(true);
+            }}
+            data-testid="generate-mapping"
+          >
+            Generate mapping
+          </Button>
+          {(generated || hasStructureSource) && (
+            <>
+              <Button onClick={() => setStage('map')} data-testid="generate-open-map">
+                Open Map
+              </Button>
+              <Button onClick={downloadMapping} data-testid="generate-download">
+                Download mapping (Excel)
+              </Button>
+            </>
+          )}
+        </div>
+        {!summary.ready && summary.reason && (
+          <Text size={200} className={s.muted} data-testid="generate-reason">
+            {summary.reason}
+          </Text>
+        )}
+        {(generated || hasStructureSource) && (
+          <Text data-testid="generate-summary">
+            {summary.mapped} mapped for review, {summary.counts.red} suggestions need attention
+            {summary.missingTables.length > 0 ? `, no structure yet for: ${summary.missingTables.join(', ')}` : ''}.
+          </Text>
+        )}
+        {(generated || hasStructureSource) && gaps.length > 0 && (
+          <div className={s.card}>
+            <Text data-testid="gaps-count">
+              {gaps.length} suggestions name a field the structure does not have.
+            </Text>
+            <Text size={200} className={s.muted}>
+              Claude can look for the closest real field. It sees structure only, never data. Its answers count only
+              when they name a field that exists, and your edited rows are never changed.
+            </Text>
+            <div className={s.row}>
+              <Button disabled={bridge !== true || gapBusy} onClick={() => void showGapPreview()} data-testid="gaps-preview">
+                Show what will be sent
+              </Button>
+              <Button
+                appearance="primary"
+                disabled={gapBlock !== undefined}
+                onClick={() => void runGaps()}
+                data-testid="gaps-run"
+              >
+                Fix {gaps.length} with Claude
+              </Button>
+              {gapBusy && <Spinner size="tiny" label="Claude is working" />}
+            </div>
+            {gapBlock && (
+              <Text size={200} className={s.muted} data-testid="gaps-reason">
+                {gapBlock}
+              </Text>
+            )}
+            {gapPreview && <pre style={{ maxHeight: 200, overflow: 'auto', fontSize: 12 }}>{gapPreview.payloadJson}</pre>}
+          </div>
         )}
         {grid && (
           <div data-testid="structure-columns">

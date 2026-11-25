@@ -103,4 +103,41 @@ test.describe('Source structure (M29)', () => {
     await page.getByTestId('tables-next').click();
     await expect(page.getByTestId('structure-download-list')).toBeVisible();
   });
+
+  test('Generate mapping is disabled with a reason until a structure is received (M30)', async ({ page }) => {
+    await finalized(page);
+    await expect(page.getByTestId('generate-mapping')).toBeDisabled();
+    await expect(page.getByTestId('generate-reason')).toContainText('No structure received yet');
+  });
+
+  test('Generate mapping fills the Map from the suggestions and the structure, with no data loaded (M30)', async ({ page }) => {
+    await finalized(page);
+    await page
+      .getByTestId('structure-upload-input')
+      .setInputFiles(csv('S.csv', 'TABNAME,FIELDNAME,DDTEXT\nCEPC,PRCTR,Profit center\nCEPC,DATAB,Valid from'));
+    await page.getByTestId('generate-mapping').click();
+    await expect(page.getByTestId('generate-summary')).toContainText('2 mapped for review');
+    await expect(page.getByTestId('generate-summary')).toContainText('CEPC_BUKRS');
+    await expect(page.getByTestId('stage-map-summary')).toContainText('2 of 6 fields mapped');
+    await page.getByTestId('generate-open-map').click();
+    await expect(page.getByRole('table', { name: 'Mapping table' })).toBeVisible();
+  });
+
+  test('a suggested field the structure lacks is a near-miss; fixing it with Claude needs the bridge (M30)', async ({ page }) => {
+    await finalized(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('S.csv', 'TABNAME,FIELDNAME\nCEPC,PRCTR\nCEPC,KOKRS'));
+    await page.getByTestId('generate-mapping').click();
+    await expect(page.getByTestId('gaps-count')).toContainText('1');
+    await expect(page.getByTestId('gaps-run')).toBeDisabled();
+    await expect(page.getByTestId('gaps-reason')).toContainText('The Claude bridge is not running');
+  });
+
+  test('the generated mapping downloads as the mapping sheet (M30)', async ({ page }) => {
+    await finalized(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('S.csv', 'TABNAME,FIELDNAME\nCEPC,PRCTR'));
+    await page.getByTestId('generate-mapping').click();
+    const download = page.waitForEvent('download');
+    await page.getByTestId('generate-download').click();
+    expect((await download).suggestedFilename()).toBe('Mapping_Sheet.xlsx');
+  });
 });

@@ -202,3 +202,28 @@ describe('M30 near-misses', () => {
     expect(after.proposal?.items.find((i) => i.field === 'BUKRS')?.sources).toEqual([{ table: 'T001', field: 'BUKRS' }]);
   });
 });
+
+describe('M30 a second business object (AC-7)', () => {
+  const BP_TARGET = [
+    'Structure,Field,Type,Length,Importance,Key',
+    'Partner,Partner Number,Text,10,mandatory,X',
+    'Partner,Name,Text,35,mandatory,',
+    'Address,Street,Text,40,,',
+  ].join('\n');
+  const BP_STRUCTURE = [
+    ['LFA1', 'Partner Number', '1', 'X', '10', 'Supplier account number'],
+    ['LFA1', 'Street', '2', '', '40', 'House number and street'],
+    ['KNA1', 'Name', '1', '', '35', 'Name 1'],
+  ];
+
+  it('M30-15 the same events give a mapping for a different target, source system and names', () => {
+    const none = suggested(true, ['LFA1', 'KNA1'], BP_TARGET, 'Business Partner');
+    expect(generationSummary(none)).toMatchObject({ ready: false, reason: 'No structure received yet' });
+    const s = reduce(withStructure(none, BP_STRUCTURE), { type: 'mappingGenerated', at: AT });
+    const ms = s.project.mappingDefinition.mappings;
+    expect(ms).toHaveLength(3);
+    expect(ms.every((m) => m.status === 'needsReview')).toBe(true);
+    expect(s.project.sourceDefinitions.find((x) => x.id === 'src-source-structure')?.datasets.map((d) => d.name)).toEqual(['LFA1', 'KNA1']);
+    expect(generationSummary(s)).toMatchObject({ ready: true, received: 2, needed: 2, missingTables: [], mapped: 3 });
+  });
+});

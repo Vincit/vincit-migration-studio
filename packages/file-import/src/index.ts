@@ -23,4 +23,5 @@ export {
 } from './spreadsheetxml.js';
 export * from './dictionary.js';
 export * from './dictionary-grid.js';
+export * from './structure-source.js';
 export * from './text-dictionary.js';

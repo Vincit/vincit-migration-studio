@@ -1,12 +1,14 @@
 import { computeCompleteness, type Diagnostic } from '@mms/mapping-core';
 import type { StudioState } from './state.js';
+import { structureStatus } from './structure.js';
 import { missingTables } from './table-plan.js';
 
-export const STAGES = ['target', 'tables', 'sources', 'map', 'test', 'ready'] as const;
+export const STAGES = ['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Record<Stage, string> = {
   target: 'Target',
   tables: 'Source suggestions',
+  structure: 'Source structure',
   sources: 'Sources',
   map: 'Map',
   test: 'Test',
@@ -83,6 +85,16 @@ export function stageStatuses(
           summary: `${plural(plan.tables.length, 'table')}, ${missingTables(plan, loadedNames).length} still to load`,
         };
 
+  const received = structureStatus(plan, state.dictionary);
+  const structure: StageStatus = !state.proposal?.finalizedAt
+    ? { state: 'notStarted', summary: 'Finalize the suggestions first' }
+    : received.needed.length > 0 && received.missing.length === 0
+      ? { state: 'complete', summary: `${plural(received.needed.length, 'table')} received` }
+      : {
+          state: 'attention',
+          summary: `Received ${received.received.length} of ${plural(received.needed.length, 'table')}`,
+        };
+
   const completeness = p.targetDefinition
     ? computeCompleteness(p.targetDefinition, p.mappingDefinition)
     : [];
@@ -138,7 +150,7 @@ export function stageStatuses(
           }
         : { state: 'inProgress', summary: 'Ready to save a snapshot' };
 
-  return { target, tables, sources, map, test, ready };
+  return { target, tables, structure, sources, map, test, ready };
 }
 
 export interface ReadinessItem {

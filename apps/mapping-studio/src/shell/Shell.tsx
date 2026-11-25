@@ -25,6 +25,7 @@ import { deleteFromLibrary, listProjects } from '../lib/storage';
 import { MapStage } from '../stages/MapStage';
 import { ReadyStage } from '../stages/ReadyStage';
 import { SourcesStage } from '../stages/SourcesStage';
+import { StructureStage } from '../stages/StructureStage';
 import { TablesStage } from '../stages/TablesStage';
 import { TargetStage } from '../stages/TargetStage';
 import { TestStage } from '../stages/TestStage';
@@ -97,6 +98,7 @@ const useStyles = makeStyles({
 const ORDER_HELP: Record<string, string> = {
   target: 'Load or describe what you migrate to.',
   tables: 'Find which source tables the target needs.',
+  structure: 'Give the structure of those tables.',
   sources: 'Load the tables you migrate from.',
   map: 'Say where every target field comes from.',
   test: 'Try the mapping on real rows.',
@@ -404,6 +406,7 @@ export function Shell() {
         <main className={s.main}>
           {stage === 'target' && <TargetStage />}
           {stage === 'tables' && <TablesStage />}
+          {stage === 'structure' && <StructureStage />}
           {stage === 'sources' && <SourcesStage />}
           {stage === 'map' && <MapStage />}
           {stage === 'test' && <TestStage />}

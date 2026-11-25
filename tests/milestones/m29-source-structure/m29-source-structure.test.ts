@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { toXlsx } from '@mms/file-export';
 import {
+  autoImportTarget,
+  buildFillRequest,
+  createStudioState,
+  itemsFromFill,
+  mergeProposal,
+  reduce,
+  STAGES,
+  STAGE_LABELS,
+  stageStatuses,
+  structureStatus,
+  tablePlanFromProposal,
+  type StudioState,
+} from '@mms/studio-model';
+import {
   detectDictionaryColumns,
   dictionaryGridFromBytes,
   importFieldDictionary,
@@ -123,5 +137,73 @@ describe('M29 reading a structure file', () => {
     const r = dictionaryGridFromBytes('s.txt', text('a'));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.issues[0]!.message).toMatch(/\.xlsx.*\.csv/);
+  });
+});
+
+const AT = '2026-11-25T10:00:00.000Z';
+const dict = (...tables: string[]) => ({
+  entries: tables.map((table, i) => ({ table, field: 'F', position: i, isKey: false, mandatory: false, datatype: 'string' as const })),
+});
+
+function suggestions(finalize: boolean): StudioState {
+  const t = autoImportTarget(
+    { name: 't.csv', content: 'Structure,Field,Type,Length,Importance,Key\nGeneral,BUKRS,Text,4,mandatory,X\nGeneral,ANLN1,Text,12,mandatory,X' },
+    'Fixed Asset',
+  );
+  if (!t.ok) throw new Error('target');
+  let s = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: 'Fixed Asset', at: AT }), {
+    type: 'targetLoaded',
+    target: t.value.target,
+    at: AT,
+  });
+  const r = buildFillRequest(s.project, { entity: 'Fixed Asset', system: 'SAP' })!;
+  const read = itemsFromFill(
+    {
+      rows: r.fieldList.map((row, i) => ({
+        id: row.id,
+        kind: 'direct' as const,
+        sources: [{ table: i === 0 ? 'T001' : 'ANLA', field: row.field }],
+        confidence: 'high' as const,
+        comments: 'x',
+      })),
+      tables: [],
+    },
+    r,
+  );
+  if (!read.ok) throw new Error('answer');
+  const proposal = mergeProposal(undefined, read.items, AT);
+  s = reduce(s, { type: 'proposalSet', proposal });
+  s = reduce(s, { type: 'tablePlanSet', plan: tablePlanFromProposal(proposal, new Map(), AT) });
+  return finalize ? reduce(s, { type: 'suggestionsFinalized', at: AT }) : s;
+}
+
+describe('M29 structure status', () => {
+  it('M29-12 needed tables split into received and missing, ignoring case', () => {
+    const s = suggestions(true);
+    const r = structureStatus(s.tablePlan, dict('anla'));
+    expect(r.needed.sort()).toEqual(['ANLA', 'T001']);
+    expect(r.received).toEqual(['ANLA']);
+    expect(r.missing).toEqual(['T001']);
+  });
+
+  it('M29-13 a table in the file that nobody needs is in neither list', () => {
+    const r = structureStatus(suggestions(true).tablePlan, dict('MARA'));
+    expect(r.received).toEqual([]);
+    expect(r.needed.concat(r.received, r.missing)).not.toContain('MARA');
+  });
+
+  it('M29-14 the stage status follows finalize and what has been received', () => {
+    expect(stageStatuses(suggestions(false)).structure).toEqual({ state: 'notStarted', summary: 'Finalize the suggestions first' });
+    const fin = suggestions(true);
+    expect(stageStatuses(fin).structure).toEqual({ state: 'attention', summary: 'Received 0 of 2 tables' });
+    const some = reduce(fin, { type: 'dictionaryLoaded', dictionary: dict('ANLA'), diagnostics: [], at: AT });
+    expect(stageStatuses(some).structure).toEqual({ state: 'attention', summary: 'Received 1 of 2 tables' });
+    const all = reduce(fin, { type: 'dictionaryLoaded', dictionary: dict('ANLA', 'T001'), diagnostics: [], at: AT });
+    expect(stageStatuses(all).structure).toEqual({ state: 'complete', summary: '2 tables received' });
+  });
+
+  it('M29-15 the stage sits between Source suggestions and Sources', () => {
+    expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready']);
+    expect(STAGE_LABELS.structure).toBe('Source structure');
   });
 });

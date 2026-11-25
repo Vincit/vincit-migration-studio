@@ -31,8 +31,16 @@ export function sourceFromDictionary(dictionary: FieldDictionary, tables?: reado
     const name = entries[0]!.table;
     const base = slug(name);
     const dsId = `ds-struct-${base}`;
-    const fields = entries.map((e, n) => ({
-      id: `f-struct-${base}-${n + 1}`,
+    // Field ids follow the field name, not its position, so a changed structure keeps the ids mappings point at.
+    const used = new Set<string>();
+    const fieldId = (name: string): string => {
+      let id = `f-struct-${base}-${slug(name)}`;
+      for (let k = 2; used.has(id); k++) id = `f-struct-${base}-${slug(name)}-${k}`;
+      used.add(id);
+      return id;
+    };
+    const fields = entries.map((e) => ({
+      id: fieldId(e.field),
       datasetId: dsId,
       displayName: e.field,
       technicalName: e.field,

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { importFieldDictionaryRows, sourceFromDictionary, type FieldDictionary } from '@mms/file-import';
+import {
+  autoImportTarget,
+  buildFillRequest,
+  createStudioState,
+  generationSummary,
+  itemsFromFill,
+  mergeProposal,
+  reduce,
+  tablePlanFromProposal,
+  type StudioState,
+} from '@mms/studio-model';
 
 const dict = (rows: string[][]): FieldDictionary => {
   const r = importFieldDictionaryRows([['Table', 'Field', 'Position', 'Key', 'Length', 'Description'], ...rows]);
@@ -21,8 +32,16 @@ describe('M30 source datasets from structure', () => {
     const anla = r.source.datasets.find((x) => x.name === 'ANLA')!;
     expect(anla.id).toBe('ds-struct-ANLA');
     expect(anla.fields.map((f) => f.technicalName)).toEqual(['BUKRS', 'ANLN1']);
-    expect(anla.fields[1]).toMatchObject({ id: 'f-struct-ANLA-2', description: 'Main Asset Number', isKey: true, length: 12 });
+    expect(anla.fields[1]).toMatchObject({ id: 'f-struct-ANLA-ANLN1', description: 'Main Asset Number', isKey: true, length: 12 });
     expect(r.source.datasets).toHaveLength(2);
+  });
+
+  it('M30-01b ids follow the field name, not its position, so a changed structure keeps them', () => {
+    const a = sourceFromDictionary(dict([['T', 'A', '1', '', '', ''], ['T', 'B', '2', '', '', '']]));
+    const b = sourceFromDictionary(dict([['T', 'NEW', '1', '', '', ''], ['T', 'A', '2', '', '', ''], ['T', 'B', '3', '', '', '']]));
+    const id = (s: typeof a, n: string) => s.source.datasets[0]!.fields.find((f) => f.technicalName === n)!.id;
+    expect(id(b, 'A')).toBe(id(a, 'A'));
+    expect(id(b, 'B')).toBe(id(a, 'B'));
   });
 
   it('M30-02 a table list limits the datasets, ignoring case', () => {
@@ -35,9 +54,92 @@ describe('M30 source datasets from structure', () => {
     expect(r.source.datasets.map((x) => x.name)).toEqual(['ANLA']);
   });
 
-  it('M30-04 a field name used twice stays two fields with distinct ids', () => {
+  it('M30-04 a field name used twice stays two fields with distinct ids (the second is suffixed)', () => {
     const r = sourceFromDictionary(dict([['X1', 'F', '1', '', '', ''], ['X1', 'F', '2', '', '', '']]));
     const ids = r.source.datasets[0]!.fields.map((f) => f.id);
-    expect(new Set(ids).size).toBe(2);
+    expect(ids).toEqual(['f-struct-X1-F', 'f-struct-X1-F-2']);
+  });
+});
+
+const AT = '2026-11-25T10:00:00.000Z';
+const TARGET = 'Structure,Field,Type,Length,Importance,Key\nGeneral,BUKRS,Text,4,mandatory,X\nGeneral,ANLN1,Text,12,mandatory,X';
+
+/** A finalized suggestions list: BUKRS from T001, ANLN1 from ANLA. */
+function suggested(finalize = true, names: [string, string] = ['T001', 'ANLA'], target = TARGET, entity = 'Fixed Asset'): StudioState {
+  const t = autoImportTarget({ name: 't.csv', content: target }, entity);
+  if (!t.ok) throw new Error('target');
+  let s = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: entity, at: AT }), {
+    type: 'targetLoaded',
+    target: t.value.target,
+    at: AT,
+  });
+  const r = buildFillRequest(s.project, { entity, system: 'SAP' })!;
+  const read = itemsFromFill(
+    {
+      rows: r.fieldList.map((row, i) => ({
+        id: row.id,
+        kind: 'direct' as const,
+        sources: [{ table: names[i % 2]!, field: row.field }],
+        confidence: 'high' as const,
+        comments: 'x',
+      })),
+      tables: [],
+    },
+    r,
+  );
+  if (!read.ok) throw new Error('answer');
+  const proposal = mergeProposal(undefined, read.items, AT);
+  s = reduce(s, { type: 'proposalSet', proposal });
+  s = reduce(s, { type: 'tablePlanSet', plan: tablePlanFromProposal(proposal, new Map(), AT) });
+  return finalize ? reduce(s, { type: 'suggestionsFinalized', at: AT }) : s;
+}
+const withStructure = (s: StudioState, rows: string[][]): StudioState =>
+  reduce(s, { type: 'dictionaryLoaded', dictionary: dict(rows), diagnostics: [], at: AT });
+const FULL = [
+  ['T001', 'BUKRS', '1', 'X', '4', 'Company Code'],
+  ['ANLA', 'ANLN1', '1', 'X', '12', 'Main Asset Number'],
+];
+
+describe('M30 generating the mapping', () => {
+  it('M30-05 not finalized: nothing happens and the reason says so', () => {
+    const s = withStructure(suggested(false), FULL);
+    expect(reduce(s, { type: 'mappingGenerated', at: AT })).toBe(s);
+    expect(generationSummary(s)).toMatchObject({ ready: false, reason: 'Finalize the suggestions first' });
+  });
+
+  it('M30-06 finalized but no structure: nothing happens and the reason says so', () => {
+    const s = suggested();
+    expect(reduce(s, { type: 'mappingGenerated', at: AT })).toBe(s);
+    expect(generationSummary(s)).toMatchObject({ ready: false, reason: 'No structure received yet' });
+  });
+
+  it('M30-07 one of two tables received: a structure source, mappings only where they resolve, the rest listed missing', () => {
+    const s = reduce(withStructure(suggested(), [FULL[0]!]), { type: 'mappingGenerated', at: AT });
+    const src = s.project.sourceDefinitions.find((x) => x.id === 'src-source-structure');
+    expect(src?.datasets.map((d) => d.name)).toEqual(['T001']);
+    const ms = s.project.mappingDefinition.mappings;
+    expect(ms).toHaveLength(1);
+    expect(ms.every((m) => m.status === 'needsReview')).toBe(true);
+    expect(generationSummary(s)).toMatchObject({ ready: true, received: 1, needed: 2, missingTables: ['ANLA'], mapped: 1 });
+  });
+
+  it('M30-08 generating twice does not duplicate anything', () => {
+    const once = reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
+    const twice = reduce(once, { type: 'mappingGenerated', at: AT });
+    expect(twice.project.mappingDefinition.mappings).toHaveLength(2);
+    expect(twice.project.sourceDefinitions.filter((x) => x.id === 'src-source-structure')).toHaveLength(1);
+  });
+
+  it('M30-09 a mapping the user already made is not changed', () => {
+    const once = reduce(withStructure(suggested(), FULL), { type: 'mappingGenerated', at: AT });
+    const mine = once.project.mappingDefinition.mappings[0]!;
+    const approved = { ...once, project: { ...once.project, mappingDefinition: { ...once.project.mappingDefinition, mappings: [{ ...mine, status: 'mapped' as const }, ...once.project.mappingDefinition.mappings.slice(1)] } } };
+    const again = reduce(approved, { type: 'mappingGenerated', at: AT });
+    expect(again.project.mappingDefinition.mappings[0]!.status).toBe('mapped');
+  });
+
+  it('M30-10 names that differ only in case still resolve', () => {
+    const s = reduce(withStructure(suggested(true, ['t001', 'anla']), FULL), { type: 'mappingGenerated', at: AT });
+    expect(s.project.mappingDefinition.mappings).toHaveLength(2);
   });
 });

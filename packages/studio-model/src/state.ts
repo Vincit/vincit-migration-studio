@@ -11,7 +11,7 @@ import {
   type TargetDefinition,
   type SourceDefinition,
 } from '@mms/mapping-core';
-import { applyFieldDictionary, type FieldDictionary, type ImportedSource } from '@mms/file-import';
+import { applyFieldDictionary, sourceFromDictionary, type FieldDictionary, type ImportedSource } from '@mms/file-import';
 import { suggestRelationships, type DatasetData } from '@mms/relationships';
 import type { TestRunResult } from '@mms/test-engine';
 import { pruneDangling, removeMapping, upsertLookup, upsertMapping } from './edit.js';
@@ -20,6 +20,8 @@ import type { TablePlan } from './table-plan.js';
 import { applyProposal, approveProposal, scoreProposal, type Band, type Proposal, type ProposalItem } from './proposal.js';
 import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } from './suggestions.js';
 import { mergeProposal } from './fill.js';
+import { generationBlock } from './generate.js';
+import { structureStatus } from './structure.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -117,6 +119,8 @@ export type StudioAction =
   | { type: 'proposalMerged'; items: ProposalItem[]; descriptions: [string, string][]; at: string }
   | { type: 'suggestionsFinalized'; at: string }
   | { type: 'suggestionsReopened' }
+  /** Builds source datasets from the received structures, then applies the confident suggestions as mappings. */
+  | { type: 'mappingGenerated'; at: string }
   /** Turns the direct proposals in these bands into "needs review" mappings. */
   | { type: 'proposalApplied'; bands: readonly Band[]; at: string }
   | { type: 'proposalApproved'; bands: readonly Band[]; at: string }
@@ -510,6 +514,17 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       if (!state.proposal || state.proposal.items.length === 0 || state.proposal.finalizedAt) return state;
       const proposal = { ...state.proposal, finalizedAt: action.at };
       return { ...state, proposal, tablePlan: rebuildTablePlan(proposal, state.tablePlan, action.at) };
+    }
+
+    case 'mappingGenerated': {
+      if (generationBlock(state) !== undefined || !state.dictionary) return state;
+      const received = structureStatus(state.tablePlan, state.dictionary).received;
+      const withSource = reduce(state, {
+        type: 'sourceAdded',
+        imported: sourceFromDictionary(state.dictionary, received),
+        at: action.at,
+      });
+      return reduce(withSource, { type: 'proposalApplied', bands: ['green', 'yellow'], at: action.at });
     }
 
     case 'suggestionsReopened': {

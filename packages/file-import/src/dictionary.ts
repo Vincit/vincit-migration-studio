@@ -20,6 +20,11 @@ export interface DictionaryEntry {
   checkTable?: string;
   nativeType?: string;
   length?: number;
+  /** Text shown to people, when the file has one. */
+  description?: string;
+  decimals?: number;
+  /** The type as the file names it (for example CHAR), when it has one. */
+  typeName?: string;
   datatype: DataType;
 }
 
@@ -38,6 +43,11 @@ export interface DictionaryColumns {
   checkTable: string;
   nativeType: string;
   length: string;
+  description: string;
+  decimals: string;
+  typeName: string;
+  /** The length meant for people. When the file has both, this one wins over `length`. */
+  userLength: string;
 }
 
 export const DEFAULT_DICTIONARY_COLUMNS: DictionaryColumns = {
@@ -50,7 +60,44 @@ export const DEFAULT_DICTIONARY_COLUMNS: DictionaryColumns = {
   checkTable: 'CHECKTABLE',
   nativeType: 'INTTYPE',
   length: 'INTLEN',
+  description: 'DDTEXT',
+  decimals: 'DECIMALS',
+  typeName: 'DATATYPE',
+  userLength: 'LENG',
 };
+
+/** Header names, per role, that other systems and exports use. The first one present in a file wins. */
+export const DICTIONARY_ALIASES: Record<keyof DictionaryColumns, readonly string[]> = {
+  table: ['TABNAME', 'Table', 'Table Name', 'Source Table'],
+  field: ['FIELDNAME', 'Field', 'Field Name', 'Column', 'Column Name'],
+  position: ['POSITION', 'Position', 'Order'],
+  key: ['KEYFLAG', 'Key', 'Is Key'],
+  mandatory: ['MANDATORY', 'Mandatory', 'Required'],
+  rollName: ['ROLLNAME', 'Data Element'],
+  checkTable: ['CHECKTABLE', 'Check Table'],
+  nativeType: ['INTTYPE'],
+  length: ['INTLEN'],
+  description: ['DDTEXT', 'Description', 'Text', 'Field Description'],
+  decimals: ['DECIMALS', 'Decimals', 'Decimal'],
+  typeName: ['DATATYPE', 'Data Type', 'Type'],
+  userLength: ['LENG', 'Length', 'Field Length'],
+};
+
+/** Which header means what, found by alias (case and spaces ignored). `missing` names a required role not found. */
+export function detectDictionaryColumns(headers: readonly string[]): {
+  columns: Partial<DictionaryColumns>;
+  missing: ('table' | 'field')[];
+} {
+  const norm = (s: string): string => s.trim().toUpperCase();
+  const present = new Map(headers.map((h) => [norm(h), h.trim()]));
+  const columns: Partial<DictionaryColumns> = {};
+  for (const role of Object.keys(DICTIONARY_ALIASES) as (keyof DictionaryColumns)[]) {
+    const hit = DICTIONARY_ALIASES[role].map(norm).find((a) => present.has(a));
+    if (hit !== undefined) columns[role] = present.get(hit)!;
+  }
+  const missing = (['table', 'field'] as const).filter((r) => columns[r] === undefined);
+  return { columns, missing };
+}
 
 const NATIVE_TO_DATATYPE: Record<string, DataType> = {
   C: 'string',
@@ -84,16 +131,32 @@ export function importFieldDictionary(
   text: string,
   options: DictionaryImportOptions = {},
 ): Result<ImportedDictionary> {
-  const cols = { ...DEFAULT_DICTIONARY_COLUMNS, ...options.columns };
   const parsed = parseCsvText(text, options.delimiter ?? ',');
   if (!parsed.ok) return { ok: false, issues: [diag('error', parsed.code, parsed.message)] };
-  const [header, ...data] = parsed.rows;
+  return importFieldDictionaryRows(
+    parsed.rows.map((r) => r.cells),
+    options.columns ? { columns: options.columns } : {},
+  );
+}
+
+/**
+ * Reads a dictionary from rows (the first is the header). Columns come from the defaults, then from the aliases a
+ * file uses, then from `options.columns`.
+ */
+export function importFieldDictionaryRows(
+  rows: readonly (readonly (string | null)[])[],
+  options: { columns?: Partial<DictionaryColumns> } = {},
+): Result<ImportedDictionary> {
+  const [headerCells, ...dataCells] = rows;
+  const header = headerCells ? { cells: headerCells } : undefined;
+  const data = dataCells.map((cells) => ({ cells }));
+  const detected = detectDictionaryColumns((headerCells ?? []).map((h) => h ?? '')).columns;
+  const cols = { ...DEFAULT_DICTIONARY_COLUMNS, ...detected, ...options.columns };
   if (!header)
     return {
       ok: false,
       issues: [diag('error', 'DICT_EMPTY', 'The dictionary file contains no header row.')],
     };
-
   const index = new Map(header.cells.map((h, i) => [(h ?? '').trim().toUpperCase(), i]));
   const at = (name: string): number | undefined => index.get(name.toUpperCase());
   const tableCol = at(cols.table);
@@ -110,7 +173,7 @@ export function importFieldDictionary(
       ],
     };
   }
-  const [posCol, keyCol, mandCol, rollCol, checkCol, typeCol, lenCol] = [
+  const [posCol, keyCol, mandCol, rollCol, checkCol, typeCol, lenCol, descCol, decCol, typeNameCol, userLenCol] = [
     cols.position,
     cols.key,
     cols.mandatory,
@@ -118,6 +181,10 @@ export function importFieldDictionary(
     cols.checkTable,
     cols.nativeType,
     cols.length,
+    cols.description,
+    cols.decimals,
+    cols.typeName,
+    cols.userLength,
   ].map(at);
 
   const diagnostics: Diagnostic[] = [];
@@ -158,7 +225,15 @@ export function importFieldDictionary(
       return;
     }
     const nativeType = get(typeCol)?.trim() || undefined;
-    const length = Number(get(lenCol));
+    const internal = Number(get(lenCol));
+    const shown = Number(get(userLenCol));
+    // The length meant for people wins over the internal one.
+    const hasShown = get(userLenCol)?.trim() !== undefined && get(userLenCol)?.trim() !== '' && Number.isFinite(shown);
+    const length = hasShown ? shown : internal;
+    const hasLength = hasShown || (get(lenCol) !== null && Number.isFinite(internal));
+    const description = get(descCol)?.trim();
+    const decimals = Number(get(decCol));
+    const typeName = get(typeNameCol)?.trim();
     const position = Number(get(posCol));
     const rollName = get(rollCol)?.trim();
     const checkTable = get(checkCol)?.trim();
@@ -171,7 +246,10 @@ export function importFieldDictionary(
       ...(rollName ? { rollName } : {}),
       ...(checkTable ? { checkTable } : {}),
       ...(nativeType ? { nativeType } : {}),
-      ...(get(lenCol) !== null && Number.isFinite(length) ? { length } : {}),
+      ...(hasLength ? { length } : {}),
+      ...(description ? { description } : {}),
+      ...(get(decCol)?.trim() && Number.isFinite(decimals) ? { decimals } : {}),
+      ...(typeName ? { typeName } : {}),
       datatype: (nativeType && NATIVE_TO_DATATYPE[nativeType]) || 'unknown',
     });
   });

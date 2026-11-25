@@ -71,6 +71,13 @@ export function tablePlanFromRows(
   rows: readonly Readonly<Record<string, unknown>>[],
   at: string,
 ): TablePlanReadResult {
+  if (rows.some((r) => pick(r, 'Sheet Name') !== undefined && pick(r, 'Target Field') !== undefined)) {
+    return {
+      ok: false,
+      error:
+        'This is a suggestions sheet (it has Sheet Name and Target Field), not a list of tables. Use Upload my corrections.',
+    };
+  }
   const tables: TablePlanTable[] = [];
   for (const row of rows) {
     const table = String(pick(row, 'Table', 'ECC Table', 'Source Table') ?? '').trim();
@@ -82,7 +89,7 @@ export function tablePlanFromRows(
     const category = optional(pick(row, 'Category'));
     const purpose = optional(pick(row, 'Purpose'));
     const selection = optional(pick(row, 'Suggested Selection', 'Selection'));
-    tables.push({
+    const fresh: TablePlanTable = {
       table,
       description: String(pick(row, 'Description') ?? '').trim(),
       ...(category !== undefined ? { category } : {}),
@@ -93,7 +100,23 @@ export function tablePlanFromRows(
       joinTo: splitList(pick(row, 'Join To')),
       usedBy: splitList(pick(row, 'Used By', 'Mapping Sheets Used')),
       sources: [],
-    });
+    };
+    const at = tables.findIndex((t) => t.table.toUpperCase() === table.toUpperCase());
+    if (at < 0) {
+      tables.push(fresh);
+      continue;
+    }
+    // The same table on several rows (a per-field sheet, for example) is one table.
+    const have = tables[at]!;
+    const union = (a: string[], b: string[]): string[] => [...new Set([...a, ...b])];
+    tables[at] = {
+      ...have,
+      description: have.description !== '' ? have.description : fresh.description,
+      keyFields: union(have.keyFields, fresh.keyFields),
+      fieldsToExtract: union(have.fieldsToExtract, fresh.fieldsToExtract),
+      joinTo: union(have.joinTo, fresh.joinTo),
+      usedBy: union(have.usedBy, fresh.usedBy),
+    };
   }
   if (tables.length === 0) {
     return { ok: false, error: 'No table rows found. Expected a column named Table or ECC Table.' };

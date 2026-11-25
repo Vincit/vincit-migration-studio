@@ -11,6 +11,7 @@ import {
   ProposalSchema,
   reduce,
   tablePlanFromProposal,
+  tablePlanFromRows,
   type Proposal,
   type StudioState,
 } from '@mms/studio-model';
@@ -153,5 +154,33 @@ describe('M28 finalize and reopen', () => {
     const names = s.tablePlan!.tables.map((t) => t.table);
     expect(names).toContain('MARA');
     expect(s.tablePlan!.tables.find((t) => t.table === 'ANLA')?.description).toBe('Asset master record segment');
+  });
+});
+
+describe('M28 the table list reader', () => {
+  it('M28-11 a suggestions sheet is refused with a pointer to Upload my corrections', () => {
+    const r = tablePlanFromRows(
+      [{ 'Sheet Name': 'General', 'Target Field': 'BUKRS', Table: 'ANLA', Field: 'BUKRS' }],
+      AT,
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain('Upload my corrections');
+  });
+
+  it('M28-12 repeated tables merge, also when the case differs', () => {
+    const r = tablePlanFromRows(
+      [
+        { Table: 'ANLA', Description: '', 'Fields to Extract': 'ANLN1' },
+        { Table: 'anla', Description: 'Asset master', 'Fields to Extract': 'BUKRS, ANLN1' },
+        { Table: 'ANLA', 'Fields to Extract': 'AKTIV' },
+      ],
+      AT,
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.plan.tables).toHaveLength(1);
+      expect(r.plan.tables[0]).toMatchObject({ table: 'ANLA', description: 'Asset master' });
+      expect(r.plan.tables[0]!.fieldsToExtract).toEqual(['ANLN1', 'BUKRS', 'AKTIV']);
+    }
   });
 });

@@ -152,6 +152,8 @@ export function importFieldDictionaryRows(
   const data = dataCells.map((cells) => ({ cells }));
   const detected = detectDictionaryColumns((headerCells ?? []).map((h) => h ?? '')).columns;
   const cols = { ...DEFAULT_DICTIONARY_COLUMNS, ...detected, ...options.columns };
+  // An explicit length column is the user's choice: the default user-facing length must not override it.
+  if (options.columns?.length !== undefined && options.columns.userLength === undefined) cols.userLength = '(none)';
   if (!header)
     return {
       ok: false,
@@ -225,22 +227,24 @@ export function importFieldDictionaryRows(
       return;
     }
     const nativeType = get(typeCol)?.trim() || undefined;
-    const internal = Number(get(lenCol));
+    const internalRaw = get(lenCol)?.trim() ?? '';
+    const internal = internalRaw === '' ? Number.NaN : Number(internalRaw);
     const shown = Number(get(userLenCol));
     // The length meant for people wins over the internal one.
     const hasShown = get(userLenCol)?.trim() !== undefined && get(userLenCol)?.trim() !== '' && Number.isFinite(shown);
     const length = hasShown ? shown : internal;
-    const hasLength = hasShown || (get(lenCol) !== null && Number.isFinite(internal));
+    const hasLength = hasShown || Number.isFinite(internal);
     const description = get(descCol)?.trim();
     const decimals = Number(get(decCol));
     const typeName = get(typeNameCol)?.trim();
-    const position = Number(get(posCol));
+    const positionRaw = get(posCol)?.trim() ?? '';
+    const position = positionRaw === '' ? Number.NaN : Number(positionRaw);
     const rollName = get(rollCol)?.trim();
     const checkTable = get(checkCol)?.trim();
     entries.push({
       table,
       field,
-      position: Number.isFinite(position) && get(posCol) !== null ? position : n + 1,
+      position: Number.isFinite(position) ? position : n + 1,
       isKey: isFlag(get(keyCol)),
       mandatory: isFlag(get(mandCol)),
       ...(rollName ? { rollName } : {}),
@@ -354,4 +358,14 @@ export function applyFieldDictionary(
     return { ...ds, fields };
   });
   return { source: SourceDefinitionSchema.parse({ ...source, datasets }), diagnostics };
+}
+
+/** Adds a newly read dictionary to what is already loaded: tables in the new one replace the old ones, the rest stay. */
+export function mergeDictionary(
+  existing: FieldDictionary | undefined,
+  incoming: FieldDictionary,
+): FieldDictionary {
+  const replaced = new Set(incoming.entries.map((e) => e.table.toUpperCase()));
+  const kept = (existing?.entries ?? []).filter((e) => !replaced.has(e.table.toUpperCase()));
+  return { entries: [...kept, ...incoming.entries] };
 }

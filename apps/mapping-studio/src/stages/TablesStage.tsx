@@ -360,8 +360,8 @@ export function TablesStage() {
                     </Button>
                   )}
                   {locked && (
-                    <Button appearance="primary" onClick={() => setStage('sources')} data-testid="tables-next">
-                      Next: sources
+                    <Button appearance="primary" onClick={() => setStage('structure')} data-testid="tables-next">
+                      Next: source structure
                     </Button>
                   )}
                 </div>

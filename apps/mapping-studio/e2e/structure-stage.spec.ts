@@ -81,7 +81,26 @@ test.describe('Source structure (M29)', () => {
 
     await page.getByTestId('structure-upload-input').setInputFiles(csv('next.csv', 'Tbl,Fld,Txt\nCEPC_BUKRS,BUKRS,Company Code'));
     await expect(page.getByTestId('structure-message')).toContainText('Template applied: my export');
+    await expect(page.getByTestId('structure-status')).toContainText('Received 2 of 2 tables');
+    await expect(page.getByTestId('structure-fields-summary')).toContainText('2 with a description');
+  });
+
+  test('structures from several files add up (review #2)', async ({ page }) => {
+    await finalized(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('a.csv', 'TABNAME,FIELDNAME\nCEPC,PRCTR'));
     await expect(page.getByTestId('structure-status')).toContainText('Received 1 of 2 tables');
-    await expect(page.getByTestId('structure-fields-summary')).toContainText('1 with a description');
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('b.csv', 'TABNAME,FIELDNAME\nCEPC_BUKRS,BUKRS'));
+    await expect(page.getByTestId('structure-status')).toContainText('Received 2 of 2 tables');
+    await expect(page.getByTestId('stage-structure-summary')).toContainText('2 tables received');
+  });
+
+  test('Next on the suggestions screen leads to Source structure (review #8)', async ({ page }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page.getByTestId('suggestions-upload-input').setInputFiles(SUGGESTIONS);
+    await page.getByTestId('suggestions-finalize').click();
+    await page.getByTestId('tables-next').click();
+    await expect(page.getByTestId('structure-download-list')).toBeVisible();
   });
 });

@@ -8,7 +8,7 @@ export function loadTemplates(): ColumnTemplate[] {
     const raw = localStorage.getItem(KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((t): t is ColumnTemplate => typeof t === 'object' && t !== null && typeof (t as ColumnTemplate).name === 'string')
+      ? parsed.filter((t): t is ColumnTemplate => typeof t === 'object' && t !== null && typeof (t as ColumnTemplate).name === 'string' && typeof (t as ColumnTemplate).columns === 'object' && (t as ColumnTemplate).columns !== null)
       : [];
   } catch {
     return [];

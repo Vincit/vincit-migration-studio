@@ -38,6 +38,9 @@ const DictionaryEntrySchema = z.strictObject({
   checkTable: z.string().optional(),
   nativeType: z.string().optional(),
   length: z.number().optional(),
+  description: z.string().optional(),
+  decimals: z.number().optional(),
+  typeName: z.string().optional(),
   datatype: z.enum([
     'string',
     'integer',

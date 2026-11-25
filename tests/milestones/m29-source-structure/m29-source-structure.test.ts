@@ -10,6 +10,9 @@ import {
   STAGES,
   STAGE_LABELS,
   stageStatuses,
+  applyTemplate,
+  decodeWorkspace,
+  encodeWorkspace,
   matchTemplate,
   structureStatus,
   tablePlanFromProposal,
@@ -20,6 +23,7 @@ import {
   dictionaryGridFromBytes,
   importFieldDictionary,
   importFieldDictionaryRows,
+  mergeDictionary,
 } from '@mms/file-import';
 
 const entries = (r: ReturnType<typeof importFieldDictionaryRows>) => (r.ok ? r.value.dictionary.entries : []);
@@ -226,5 +230,59 @@ describe('M29 templates and files nobody recognises', () => {
     const x = dictionaryGridFromBytes('s.xlsx', xlsx([{ name: 'A', header: ['Tbl', 'Fld'], rows: [['CEPC', 'PRCTR']] }]), { lenient: true });
     expect(x.ok && x.value.rows).toEqual([['Tbl', 'Fld'], ['CEPC', 'PRCTR']]);
     expect(dictionaryGridFromBytes('s.csv', text('Tbl,Fld\nCEPC,PRCTR\n')).ok).toBe(false);
+  });
+});
+
+describe('M29 review fixes', () => {
+  it('M29-18 a project with a rich structure saves and opens again (review #1)', () => {
+    const r = importFieldDictionaryRows([
+      ['TABNAME', 'FIELDNAME', 'DATATYPE', 'LENG', 'DECIMALS', 'DDTEXT'],
+      ['ANLA', 'ANLN1', 'CHAR', '000012', '000000', 'Main Asset Number'],
+    ]);
+    if (!r.ok) throw new Error('dict');
+    const s = createStudioState({ id: 'p', name: 'A', businessEntity: 'x', at: AT });
+    const text = encodeWorkspace({ project: s.project, snapshots: [], dictionary: r.value.dictionary, savedAt: AT });
+    const back = decodeWorkspace(text);
+    expect(back.ok && back.value.dictionary?.entries[0]).toMatchObject({ description: 'Main Asset Number', decimals: 0, typeName: 'CHAR', length: 12 });
+  });
+
+  it('M29-19 a second file replaces only the tables it contains (review #2)', () => {
+    const a = importFieldDictionaryRows([['Table', 'Field'], ['CEPC', 'PRCTR'], ['CEPC', 'DATAB']]);
+    const b = importFieldDictionaryRows([['Table', 'Field'], ['CEPC_BUKRS', 'BUKRS'], ['cepc', 'KOKRS']]);
+    if (!a.ok || !b.ok) throw new Error('dict');
+    const m = mergeDictionary(a.value.dictionary, b.value.dictionary);
+    expect(m.entries.map((e) => `${e.table}.${e.field}`).sort()).toEqual(['CEPC_BUKRS.BUKRS', 'cepc.KOKRS']);
+    const c = importFieldDictionaryRows([['Table', 'Field'], ['T001', 'BUKRS']]);
+    if (!c.ok) throw new Error('dict');
+    expect(mergeDictionary(a.value.dictionary, c.value.dictionary).entries).toHaveLength(3);
+    expect(mergeDictionary(undefined, c.value.dictionary).entries).toHaveLength(1);
+  });
+
+  it('M29-20 an explicit length column wins over the default user-facing one (review #6)', () => {
+    const r = importFieldDictionary('TABNAME,FIELDNAME,MYLEN,LENG\nA,F,30,10', { columns: { length: 'MYLEN' } });
+    expect(r.ok && r.value.dictionary.entries[0]!.length).toBe(30);
+  });
+
+  it('M29-21 a template only supplies the roles whose header is in the file (review #7)', () => {
+    const t = { name: 'mine', columns: { table: 'Tbl', field: 'Fld', description: 'Kurztext' } };
+    expect(applyTemplate(['Tbl', 'Fld', 'Description'], t)).toEqual({ table: 'Tbl', field: 'Fld' });
+  });
+
+  it('M29-22 lenient reading offers the real header row under a title row (review #4)', () => {
+    const bytes = xlsx([{ name: 'S', header: ['Export of structures', ''], rows: [['Tabelle', 'Feldname'], ['CEPC', 'PRCTR']] }]);
+    const r = dictionaryGridFromBytes('s.xlsx', bytes, { lenient: true });
+    expect(r.ok && r.value.rows).toEqual([['Tabelle', 'Feldname'], ['CEPC', 'PRCTR']]);
+  });
+
+  it('M29-23 blank cells are not read as zero (review #10)', () => {
+    const r = importFieldDictionaryRows([['TABNAME', 'FIELDNAME', 'POSITION', 'INTLEN'], ['A', 'F1', '', ''], ['A', 'F2', '', '']]);
+    const e = entries(r);
+    expect(e.map((x) => x.position)).toEqual([1, 2]);
+    expect(e[0]!.length).toBeUndefined();
+  });
+
+  it('M29-24 header names are trimmed (review #13)', () => {
+    const r = dictionaryGridFromBytes('s.csv', text('Table , Field \nA,F\n'));
+    expect(r.ok && r.value.rows[0]).toEqual(['Table', 'Field']);
   });
 });

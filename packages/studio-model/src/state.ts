@@ -638,14 +638,17 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
           ? attachFile(next, ds, file, key)
           : keepUnmatched(next, { key, imported: action.imported, incomingId: m.incomingId, name: m.incomingName, reason: 'It matches no table of this project.' });
       }
-      return next;
+      return next === state ? state : syncRelationships(next, action.at);
     }
 
     case 'fileAssigned': {
       const u = state.unmatched.find((x) => x.key === action.key);
       const ds = state.project.sourceDefinitions.flatMap((x) => x.datasets).find((d) => d.id === action.datasetId);
       if (!u || !ds) return state;
-      return attachFile(state, ds, { imported: u.imported, incomingId: u.incomingId, overrides: {} }, u.key);
+      return syncRelationships(
+        attachFile(state, ds, { imported: u.imported, incomingId: u.incomingId, overrides: {} }, u.key),
+        action.at,
+      );
     }
 
     case 'columnFixed': {
@@ -657,7 +660,10 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         Object.entries(file.overrides).filter(([col, f]) => col !== action.columnId && f !== action.fieldId),
       );
       if (action.fieldId !== '') overrides[action.columnId] = action.fieldId;
-      return attachFile(state, ds, { ...file, overrides }, `${file.imported.source.id}/${file.incomingId}`);
+      return syncRelationships(
+        attachFile(state, ds, { ...file, overrides }, `${file.imported.source.id}/${file.incomingId}`),
+        action.at,
+      );
     }
 
     case 'unmatchedAdded': {
@@ -754,6 +760,18 @@ export function datasetsWithoutData(
       .filter((d) => !state.data[d.id])
       .map((d) => ({ datasetId: d.id as string, name: d.name, sourceName: s.name })),
   );
+}
+
+/** The tables some mapping reads that have no rows yet: a test or run would see them empty. */
+export function mappedDatasetsWithoutData(
+  state: Pick<StudioState, 'project' | 'data'>,
+): { datasetId: string; name: string }[] {
+  const used = new Set(
+    state.project.mappingDefinition.mappings.flatMap((m) => m.sourceReferences.map((r) => r.datasetId as string)),
+  );
+  return datasetsWithoutData(state)
+    .filter((d) => used.has(d.datasetId))
+    .map((d) => ({ datasetId: d.datasetId, name: d.name }));
 }
 
 /** Copies table and field descriptions from an earlier version of a source onto the new one, matched by ID. */

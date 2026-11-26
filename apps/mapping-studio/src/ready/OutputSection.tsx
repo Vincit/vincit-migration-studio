@@ -10,7 +10,7 @@ import {
 } from '@fluentui/react-components';
 import { toZip } from '@mms/file-export';
 import { fileBytes, runLocal, type LocalRunResult, type OutputFile } from '@mms/local-run';
-import { canRunFull, datasetsWithoutData } from '@mms/studio-model';
+import { canRunFull, mappedDatasetsWithoutData } from '@mms/studio-model';
 import { useState } from 'react';
 import { Section } from '../components/common';
 import { nowIso, useStudio } from '../context';
@@ -65,7 +65,7 @@ export function OutputSection() {
       ),
     );
   };
-  const missing = datasetsWithoutData(state);
+  const missing = mappedDatasetsWithoutData(state);
   const record = eligible.find((r) => r.snapshot.id === chosen) ?? eligible.at(-1);
 
   const run = () => {

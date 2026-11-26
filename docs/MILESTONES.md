@@ -41,7 +41,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M30 ✅ | Generated mapping | 047 | Finalized suggestions plus structures give the mapping: green, yellow, red, structure missing; Claude only for gaps; user edits win; loads into Map and downloads as the mapping sheet. Works on a second business object with no code change. |
 | M31 ✅ | Map over structure-only tables | design 2026-11-25 | Map works on structure-built tables; M30 review fixes; pre-fill optional and never drops mappings unasked; candidates for unmapped targets; waiting-for-structure shown. |
 | M32 ✅ | Source files, part 1 | design 2026-11-25 | Upload screen for source files, file-to-table matching, attach by column name, matched/missing/extra report. |
-| M33 | Run on attached data | design 2026-11-25 | Test and full run on structure-built tables with attached data; no duplicate tables. |
+| M33 ✅ | Run on attached data | design 2026-11-25 | Test and full run on structure-built tables with attached data; no duplicate tables. |
 | M34 | Map chat | design 2026-11-25 | Fixed `map-assist` bridge job, validation, change cards beside the Map. |
 | M35 | Chat history and memory | design 2026-11-25 | Chat saved with the project, undo, accepted changes feed learning memory. |
 | M36 | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |

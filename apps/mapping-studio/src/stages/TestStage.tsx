@@ -10,6 +10,7 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
+import { mappedDatasetsWithoutData } from '@mms/studio-model';
 import { SAMPLE_PRESETS, diagnosticsForRow, type SampleConfig } from '@mms/test-engine';
 import type { RowStatus } from '@mms/transformation-engine';
 import { useMemo, useState } from 'react';
@@ -67,7 +68,7 @@ const fmt = (n: number): string => n.toLocaleString('en-US');
 
 export function TestStage() {
   const s = useStyles();
-  const { state, runSample, preflight } = useStudio();
+  const { state, runSample, preflight, setStage } = useStudio();
   const run = state.lastRun;
   const target = state.project.targetDefinition;
   const [sampleKey, setSampleKey] = useState('rows100');
@@ -147,6 +148,7 @@ export function TestStage() {
   }
 
   const preflightProblems = preflight.filter((d) => d.severity !== 'info');
+  const noData = mappedDatasetsWithoutData(state);
 
   return (
     <Section
@@ -164,7 +166,7 @@ export function TestStage() {
             ))}
           </Select>
         </label>
-        <Button appearance="primary" onClick={startRun}>
+        <Button appearance="primary" onClick={startRun} disabled={noData.length > 0}>
           Run test
         </Button>
         {run && state.runStale && (
@@ -173,6 +175,18 @@ export function TestStage() {
           </Badge>
         )}
       </div>
+
+      {noData.length > 0 && (
+        <MessageBar intent="warning" data-testid="test-no-data">
+          <MessageBarBody>
+            No rows yet for {noData.map((d) => d.name).join(', ')}. The mapping reads these tables, so a test would
+            see them empty. Attach their files first.
+          </MessageBarBody>
+          <Button size="small" onClick={() => setStage('sources')} data-testid="test-go-files">
+            Go to Source files
+          </Button>
+        </MessageBar>
+      )}
 
       {preflightProblems.length > 0 && (
         <MessageBar

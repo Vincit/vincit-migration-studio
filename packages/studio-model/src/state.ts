@@ -22,7 +22,7 @@ import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } f
 import { mergeProposal } from './fill.js';
 import { applyGapAnswers, generationBlock } from './generate.js';
 import { structureStatus } from './structure.js';
-import { alignToDataset, matchTables } from './attach.js';
+import { alignToDataset, incomingTable, matchTables } from './attach.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -628,9 +628,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       for (const m of matches) {
         const targetId = action.assignments?.[m.incomingId] ?? m.datasetId;
         const ds = targetId ? all.get(targetId) : undefined;
-        const incoming = action.imported.source.datasets.find((d) => d.id === m.incomingId);
-        const read = action.imported.rows.find((r) => r.datasetId === m.incomingId);
-        if (!ds || !incoming || !read) {
+        if (!ds || !incomingTable(action.imported, m.incomingId)) {
           diagnostics.push({
             severity: 'warning',
             code: 'ATTACH_NO_TABLE',
@@ -638,15 +636,8 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
           });
           continue;
         }
-        const cols = incoming.fields.map((f) => read.fieldIds.indexOf(f.id));
-        const aligned = alignToDataset(
-          ds,
-          {
-            fields: incoming.fields.map((f) => ({ id: f.id as string, displayName: f.displayName, technicalName: f.technicalName })),
-            rows: read.rows.map((row) => incoming.fields.map((_, k) => row[cols[k]!] ?? null)),
-          },
-          action.overrides,
-        );
+        const table = incomingTable(action.imported, m.incomingId)!;
+        const aligned = alignToDataset(ds, table, action.overrides);
         if (!aligned.ok) {
           diagnostics.push({
             severity: 'error',

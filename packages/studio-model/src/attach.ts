@@ -1,3 +1,4 @@
+import type { ImportedSource } from '@mms/file-import';
 import type { SourceDataset, SourceValue } from '@mms/mapping-core';
 
 /** What happened when one file met one table. Names, not ids, so the user can read it. */
@@ -94,4 +95,16 @@ export function matchTables(
     const id = byName.get(i.name.toLowerCase());
     return { incomingId: i.id, incomingName: i.name, ...(id ? { datasetId: id } : {}) };
   });
+}
+
+/** One dataset of a read file as columns and rows, in the file's own column order. */
+export function incomingTable(imported: ImportedSource, incomingId: string): IncomingTable | undefined {
+  const ds = imported.source.datasets.find((d) => d.id === incomingId);
+  const read = imported.rows.find((r) => r.datasetId === incomingId);
+  if (!ds || !read) return undefined;
+  const cols = ds.fields.map((f) => read.fieldIds.indexOf(f.id));
+  return {
+    fields: ds.fields.map((f) => ({ id: f.id as string, displayName: f.displayName, technicalName: f.technicalName })),
+    rows: read.rows.map((row) => cols.map((c) => (c >= 0 ? (row[c] ?? null) : null))),
+  };
 }

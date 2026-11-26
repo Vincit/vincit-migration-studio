@@ -15,12 +15,15 @@ import {
 import type { Diagnostic, Relationship } from '@mms/mapping-core';
 import { useState } from 'react';
 import { FileButton, Notices, Section, SeverityBadge } from '../components/common';
+import { STRUCTURE_SOURCE_ID, type ImportedSource } from '@mms/file-import';
 import {
   applyDescriptions,
   datasetsWithoutData,
+  matchTables,
   descriptionEditsFromTexts,
   verifyTablePlan,
 } from '@mms/studio-model';
+import { SourceFilesPanel, type Attachment, type Unmatched } from './SourceFilesPanel';
 import { UploadZone } from '../components/UploadZone';
 import { useStudio } from '../context';
 import { useOptionalWorkspace } from '../workspace';
@@ -74,17 +77,58 @@ export function SourcesStage() {
     }
   };
 
+  const structureTables = sources.find((x) => x.id === STRUCTURE_SOURCE_ID)?.datasets ?? [];
+  const [attachments, setAttachments] = useState<Record<string, Attachment>>({});
+  const [unmatched, setUnmatched] = useState<Unmatched[]>([]);
+
+  // With tables built from structure, a file goes to the table of its name and never makes a second one.
+  const route = (imported: ImportedSource[], legacy: 'sourceAdded' | 'rowsAttached') => {
+    for (const i of imported) {
+      if (structureTables.length === 0) {
+        send({ type: legacy, imported: i });
+        continue;
+      }
+      const all = sources.flatMap((x) => x.datasets).map((d) => ({ id: d.id as string, name: d.name }));
+      const ms = matchTables(all, i.source.datasets.map((d) => ({ id: d.id as string, name: d.name })));
+      const hits = ms.filter((m) => m.datasetId);
+      if (hits.length > 0) send({ type: 'filesAttached', imported: i });
+      setAttachments((cur) => ({
+        ...cur,
+        ...Object.fromEntries(hits.map((m) => [m.datasetId!, { imported: i, incomingId: m.incomingId, overrides: {} }])),
+      }));
+      setUnmatched((cur) => [
+        ...cur,
+        ...ms.filter((m) => !m.datasetId).map((m) => ({ key: `${i.source.id}/${m.incomingId}/${cur.length}`, imported: i, incomingId: m.incomingId, name: m.incomingName })),
+      ]);
+    }
+  };
   const addFiles = async (files: File[]) => {
     void keep(files, 'sources');
     const { imported, notices: n } = await readSourceFiles(files);
     setNotices((cur) => [...cur, ...n]);
-    for (const i of imported) send({ type: 'sourceAdded', imported: i });
+    route(imported, 'sourceAdded');
   };
   const attachRows = async (files: File[]) => {
     void keep(files, 'sources');
     const { imported, notices: n } = await readSourceFiles(files);
     setNotices((cur) => [...cur, ...n]);
-    for (const i of imported) send({ type: 'rowsAttached', imported: i });
+    route(imported, 'rowsAttached');
+  };
+  const fix = (datasetId: string, columnId: string, fieldId: string) => {
+    const a = attachments[datasetId];
+    if (!a) return;
+    const overrides = { ...a.overrides, [columnId]: fieldId };
+    setAttachments((cur) => ({ ...cur, [datasetId]: { ...a, overrides } }));
+    send({ type: 'filesAttached', imported: a.imported, assignments: { [a.incomingId]: datasetId }, overrides });
+  };
+  const assign = (u: Unmatched, datasetId: string) => {
+    send({ type: 'filesAttached', imported: u.imported, assignments: { [u.incomingId]: datasetId } });
+    setAttachments((cur) => ({ ...cur, [datasetId]: { imported: u.imported, incomingId: u.incomingId, overrides: {} } }));
+    setUnmatched((cur) => cur.filter((x) => x.key !== u.key));
+  };
+  const addAsTable = (u: Unmatched) => {
+    send({ type: 'sourceAdded', imported: u.imported });
+    setUnmatched((cur) => cur.filter((x) => x.key !== u.key));
   };
   const addDictionary = async (files: File[]) => {
     void keep(files.slice(0, 1), 'dictionary');
@@ -189,6 +233,16 @@ export function SourcesStage() {
           notices={notices}
           onDismiss={(id) => setNotices((cur) => cur.filter((n) => n.id !== id))}
         />
+        {structureTables.length > 0 && (
+          <SourceFilesPanel
+            tables={structureTables}
+            attachments={attachments}
+            unmatched={unmatched}
+            onFix={fix}
+            onAssign={assign}
+            onAddAsTable={addAsTable}
+          />
+        )}
         {missing.length > 0 && (
           <MessageBar intent="warning" data-testid="missing-data-banner">
             <MessageBarBody>

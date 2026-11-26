@@ -17,6 +17,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('Source suggestions (M28)', () => {
+  test('the Target step continues to Source suggestions, not past the steps in between', async ({ page }) => {
+    await openApp(page);
+    await loadSmallTarget(page);
+    await page.getByTestId('target-next').click();
+    await expect(page.getByTestId('stage-tables')).toHaveAttribute('aria-current', 'step');
+  });
+
   test('the stages are Target, Source suggestions, Source structure, Map, Source files, Test, Ready', async ({ page }) => {
     await openApp(page);
     const labels = await page.locator('nav[aria-label="Stages"] button').allInnerTexts();

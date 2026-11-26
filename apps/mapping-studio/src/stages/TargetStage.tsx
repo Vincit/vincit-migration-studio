@@ -338,8 +338,8 @@ export function TargetStage() {
               </div>
             ))}
             <div className={s.row}>
-              <Button appearance="primary" onClick={() => setStage('map')}>
-                Continue to Map
+              <Button appearance="primary" onClick={() => setStage('tables')} data-testid="target-next">
+                Continue to Source suggestions
               </Button>
             </div>
           </div>

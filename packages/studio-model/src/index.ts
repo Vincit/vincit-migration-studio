@@ -22,4 +22,5 @@ export * from './structure.js';
 export * from './generate.js';
 export * from './candidates.js';
 export * from './attach.js';
+export * from './map-chat.js';
 export * from './column-templates.js';

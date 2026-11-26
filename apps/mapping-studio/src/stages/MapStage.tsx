@@ -25,6 +25,7 @@ import { useStudio } from '../context';
 import { useOptionalWorkspace } from '../workspace';
 import { MappingEditor } from '../editor/MappingEditor';
 import { MappingTable } from './MappingTable';
+import { MapChat } from './MapChat';
 import { ProposalPanel } from './ProposalPanel';
 import { UndoBar } from './UndoBar';
 import { StructureSettings } from './StructureSettings';
@@ -62,6 +63,12 @@ export function MapStage() {
   const [view, setView] = useState<'table' | 'visual'>('table');
   const [filter, setFilter] = useState<RowFilter>({});
   const [selectedKey, setSelectedKey] = useState<string | undefined>();
+  const [chatKey, setChatKey] = useState<string | undefined>();
+  // Opening a field's editor also puts that field in scope for the chat.
+  const pick = (key: string) => {
+    setSelectedKey(key);
+    setChatKey(key);
+  };
   // "Hard-code a value" opens the editor on the Constant type.
   const [preset, setPreset] = useState<'constant' | undefined>();
   const [settings, setSettings] = useState<TargetStructure | undefined>();
@@ -97,6 +104,16 @@ export function MapStage() {
     [target, state.project.mappingDefinition],
   );
   const selected = rows.find((r) => r.key === selectedKey);
+  // The chat talks about the selected field, else the structure being looked at, else the first structure.
+  // The field stays in scope after its editor closes, until the user picks the whole structure again.
+  const chatRow = rows.find((r) => r.key === chatKey);
+  const chatStructure = chatRow?.structureId ?? filter.structureId ?? target?.structures[0]?.id;
+  const chatScope = chatStructure ? { structureId: chatStructure, ...(chatRow ? { fieldId: chatRow.fieldId } : {}) } : undefined;
+  const chatLabel = chatRow
+    ? `Field: ${chatRow.fieldName} (${chatRow.structureName})`
+    : chatStructure
+      ? `Structure: ${target?.structures.find((x) => x.id === chatStructure)?.name ?? ''}`
+      : 'Nothing selected';
 
   // Information, never an error: mapping needs neither the missing structures nor any data.
   const pendingRebuild = useMemo(
@@ -207,6 +224,7 @@ export function MapStage() {
 
       <UndoBar />
       <ProposalPanel />
+      <MapChat scope={chatScope} scopeLabel={chatLabel} onWholeStructure={chatRow ? () => setChatKey(undefined) : undefined} />
       {openObject && (
         <div className={s.row}>
           <Button data-testid="download-mapping" onClick={() => void downloadMapping()}>
@@ -279,18 +297,18 @@ export function MapStage() {
           selectedKey={selectedKey}
           onSelect={(r) => {
             setPreset(undefined);
-            setSelectedKey(r.key);
+            pick(r.key);
           }}
           onHardCode={(r) => {
             setPreset('constant');
-            setSelectedKey(r.key);
+            pick(r.key);
           }}
         />
       ) : (
         <VisualMapper
           onEditField={(structureId, fieldId, p) => {
             setPreset(p);
-            setSelectedKey(`${structureId}/${fieldId}`);
+            pick(`${structureId}/${fieldId}`);
           }}
         />
       )}

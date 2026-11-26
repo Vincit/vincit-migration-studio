@@ -1,4 +1,4 @@
-import type { FillRequest, FindTablesRequest, ProposeRequest } from '@mms/studio-model';
+import type { FillRequest, FindTablesRequest, MapAssistRequest, ProposeRequest } from '@mms/studio-model';
 
 /** The local CLI bridge (apps/cli-bridge). Optional: when it is not running the app says so and uploads still work. */
 const BASE: string =
@@ -49,3 +49,10 @@ export const previewFillFieldList = (
 
 export const runFillFieldList = (req: FillRequest, signal?: AbortSignal): Promise<BridgeRun> =>
   post('/jobs/fill-field-list/run', req, signal);
+
+export const previewMapAssist = (
+  req: MapAssistRequest,
+): Promise<BridgePreview | { ok: false; error: string }> => post('/jobs/map-assist/preview', req);
+
+export const runMapAssist = (req: MapAssistRequest, signal?: AbortSignal): Promise<BridgeRun> =>
+  post('/jobs/map-assist/run', req, signal);

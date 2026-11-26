@@ -20,6 +20,7 @@ import {
   suggestionGaps,
 } from '@mms/studio-model';
 import { useEffect, useMemo, useState } from 'react';
+import { useOptionalWorkspace } from '../workspace';
 import { FileButton, Section } from '../components/common';
 import { useStudio } from '../context';
 import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgePreview } from '../lib/bridge';
@@ -61,6 +62,7 @@ const NONE = '(none)';
 export function StructureStage() {
   const s = useStyles();
   const { state, send, setStage, sendWithUndo } = useStudio();
+  const ws = useOptionalWorkspace();
   const plan = state.tablePlan;
   const finalized = state.proposal?.finalizedAt !== undefined;
   const status = structureStatus(plan, state.dictionary);
@@ -106,6 +108,12 @@ export function StructureStage() {
   const onUpload = async (files: File[]) => {
     const file = files[0];
     if (!file) return;
+    // With a workspace the file is also kept in the object's dictionary folder, like sources and target.
+    if (ws) {
+      void ws.saveInput('dictionary', file).then((r) => {
+        if (!r.ok) setMessage({ intent: 'warning', text: `"${file.name}" was not copied into the workspace folder: ${r.message}` });
+      });
+    }
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const strict = dictionaryGridFromBytes(file.name, bytes);

@@ -3,6 +3,7 @@ import {
   addCustomer,
   addObject,
   addSmallSources,
+  csv,
   createFirstCustomer,
   fixture,
   goToStage,
@@ -191,6 +192,23 @@ test.describe('OneDrive folder (SPEC-033)', () => {
     await expect(page.getByTestId('dataset-CEPC')).not.toContainText('data not loaded');
     await expect(page.getByTestId('rows-missing-banner')).toHaveCount(0);
     await expect(page.getByTestId('stage-target-summary')).toContainText('3 structures');
+  });
+
+  test('a structure file uploaded in Source structure is copied into the dictionary folder (M38)', async ({ page }) => {
+    await customerAndObject(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page
+      .getByTestId('suggestions-upload-input')
+      .setInputFiles(csv('Suggestions.csv', 'Sheet Name,SAP Field,Table,Field\nProfit Center,Profit Center,CEPC,PRCTR'));
+    await page.getByTestId('suggestions-finalize').click();
+    await goToStage(page, 'structure');
+    await page
+      .getByTestId('structure-upload-input')
+      .setInputFiles(csv('my_structure.csv', 'TABNAME,FIELDNAME,DDTEXT\nCEPC,PRCTR,Profit center'));
+    await expect(page.getByTestId('structure-fields-summary')).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(await disk(page)).toContain('Acme Oy/Profit Center/dictionary/my_structure.csv');
   });
 
   test('a dataset whose file is missing from sources is named in a banner', async ({ page }) => {

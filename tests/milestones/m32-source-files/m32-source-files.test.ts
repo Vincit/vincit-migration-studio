@@ -79,3 +79,64 @@ describe('M32 Map comes before Source files', () => {
     expect(st.summary).toBe('1 dataset, data not loaded');
   });
 });
+
+import { alignToDataset } from '@mms/studio-model';
+import type { SourceDataset } from '@mms/mapping-core';
+
+const ds = (fields: [string, string, string?][]): SourceDataset =>
+  ({
+    id: 'ds-struct-ANLA',
+    name: 'ANLA',
+    fields: fields.map(([id, displayName, technicalName]) => ({ id, displayName, technicalName })),
+  }) as unknown as SourceDataset;
+const inc = (cols: string[], rows: (string | null)[][]) => ({
+  fields: cols.map((c, i) => ({ id: `i${i}`, displayName: c })),
+  rows,
+});
+const ANLA = ds([
+  ['f1', 'Company Code', 'BUKRS'],
+  ['f2', 'Asset', 'ANLN1'],
+]);
+
+describe('M32 align by column name', () => {
+  it('M32-04 reversed column order gives rows in the structure order', () => {
+    const r = alignToDataset(ANLA, inc(['ANLN1', 'BUKRS'], [['100', '1000']]));
+    expect(r.ok && r.rows).toEqual([['1000', '100']]);
+  });
+
+  it('M32-05 display names, case, spaces and underscores are ignored', () => {
+    const r = alignToDataset(ANLA, inc(['company_code', 'ASSET'], [['1000', '100']]));
+    expect(r.ok && r.rows).toEqual([['1000', '100']]);
+    expect(r.report.missing).toEqual([]);
+  });
+
+  it('M32-06 a missing column gives null cells and is listed', () => {
+    const r = alignToDataset(ANLA, inc(['BUKRS'], [['1000']]));
+    expect(r.ok && r.rows).toEqual([['1000', null]]);
+    expect(r.report.missing).toEqual(['ANLN1']);
+  });
+
+  it('M32-07 an extra column is listed and not in the rows', () => {
+    const r = alignToDataset(ANLA, inc(['BUKRS', 'ANLN1', 'ZZ'], [['1000', '100', 'x']]));
+    expect(r.ok && r.rows).toEqual([['1000', '100']]);
+    expect(r.report.extra).toEqual(['ZZ']);
+  });
+
+  it('M32-08 no matching column refuses', () => {
+    const r = alignToDataset(ANLA, inc(['FOO', 'BAR'], [['1', '2']]));
+    expect(r.ok).toBe(false);
+    expect(r.report.extra).toEqual(['FOO', 'BAR']);
+  });
+
+  it('M32-09 two columns for one field: the first wins, the second is extra', () => {
+    const r = alignToDataset(ANLA, inc(['BUKRS', 'Company Code', 'ANLN1'], [['1000', '2000', '100']]));
+    expect(r.ok && r.rows).toEqual([['1000', '100']]);
+    expect(r.report.extra).toEqual(['Company Code']);
+  });
+
+  it('M32-10 an override assigns a column to a field by hand', () => {
+    const r = alignToDataset(ANLA, inc(['BUKRS', 'AssetNo'], [['1000', '100']]), { i1: 'f2' });
+    expect(r.ok && r.rows).toEqual([['1000', '100']]);
+    expect(r.report.matched).toContainEqual({ field: 'ANLN1', column: 'AssetNo' });
+  });
+});

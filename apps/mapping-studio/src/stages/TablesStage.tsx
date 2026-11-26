@@ -32,6 +32,7 @@ import {
 import { readMappingSheetFile } from '../lib/files';
 import { mappingSheetWorkbook, tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
+import { useOptionalWorkspace } from '../workspace';
 
 const useStyles = makeStyles({
   card: {
@@ -61,6 +62,7 @@ type Busy = 'preview' | 'run' | undefined;
 export function TablesStage() {
   const s = useStyles();
   const { state, send, setStage } = useStudio();
+  const ws = useOptionalWorkspace();
   const target = state.project.targetDefinition;
   const plan = state.tablePlan;
   const [bridge, setBridge] = useState<boolean | undefined>();
@@ -177,6 +179,12 @@ export function TablesStage() {
     if (locked || busy !== undefined) {
       setMessage({ intent: 'warning', text: locked ? 'The suggestions are finalized. Reopen them to upload corrections.' : 'Claude is working. Upload after it finishes.' });
       return;
+    }
+    // With a workspace the file is also kept in the object's suggestions folder, like sources and target.
+    if (ws) {
+      void ws.saveInput('suggestions', file).then((r) => {
+        if (!r.ok) setMessage({ intent: 'warning', text: `"${file.name}" was not copied into the workspace folder: ${r.message}` });
+      });
     }
     const at = new Date().toISOString();
     const r = await readMappingSheetFile(file, state.project, at);

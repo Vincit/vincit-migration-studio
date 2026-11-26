@@ -211,6 +211,18 @@ test.describe('OneDrive folder (SPEC-033)', () => {
     expect(await disk(page)).toContain('Acme Oy/Profit Center/dictionary/my_structure.csv');
   });
 
+  test('a suggestions file uploaded in Source suggestions is copied into the suggestions folder (M39)', async ({ page }) => {
+    await customerAndObject(page);
+    await loadSmallTarget(page);
+    await goToStage(page, 'tables');
+    await page
+      .getByTestId('suggestions-upload-input')
+      .setInputFiles(csv('my_suggestions.csv', 'Sheet Name,SAP Field,Table,Field\nProfit Center,Profit Center,CEPC,PRCTR'));
+    await expect(page.getByTestId('suggestions-finalize')).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(await disk(page)).toContain('Acme Oy/Profit Center/suggestions/my_suggestions.csv');
+  });
+
   test('a dataset whose file is missing from sources is named in a banner', async ({ page }) => {
     await customerAndObject(page);
     await addSmallSources(page);

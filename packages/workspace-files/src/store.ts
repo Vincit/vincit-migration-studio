@@ -5,6 +5,7 @@ import {
   CUSTOMER_FILE,
   CustomerSchema,
   DICTIONARY_DIR,
+  SUGGESTIONS_DIR,
   OBJECT_FILE,
   PROJECT_FILE,
   ROOT_FORMAT,
@@ -164,11 +165,11 @@ export async function listObjects(port: FilePort, customerFolder: string): Promi
   return out.sort((a, b) => a.object.name.localeCompare(b.object.name));
 }
 
-/** Path of an input file kept with an object: sources, target or dictionary. */
+/** Path of an input file kept with an object: sources, target, dictionary or suggestions. */
 export function inputPath(
   customerFolder: string,
   objectFolder: string,
-  dir: typeof SOURCES_DIR | typeof TARGET_DIR | typeof DICTIONARY_DIR,
+  dir: typeof SOURCES_DIR | typeof TARGET_DIR | typeof DICTIONARY_DIR | typeof SUGGESTIONS_DIR,
   fileName: string,
 ): string[] {
   return [customerFolder, objectFolder, dir, safeFileName(fileName)];

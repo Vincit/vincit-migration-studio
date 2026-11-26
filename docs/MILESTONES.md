@@ -47,6 +47,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M36 ✅ | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |
 | M37 ✅ | Polish | M32 to M34 deferred | Second sheet for one table waits instead of replacing, Cancel stops the Claude call, undo for "Remove them and rebuild". |
 | M38 ✅ | Structure file copies | user request | A structure file uploaded in Source structure is copied into the object's `dictionary/` folder (workspace mode), like sources and target. |
+| M39 ✅ | Suggestion file copies | user request | A suggestions file uploaded in Source suggestions is copied into the object's `suggestions/` folder (workspace mode), and listed in the object detail. |
 
 ## Decisions already made
 

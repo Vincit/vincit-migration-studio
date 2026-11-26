@@ -1,5 +1,6 @@
 import {
   DICTIONARY_DIR,
+  SUGGESTIONS_DIR,
   OUTPUT_DIR,
   MEMORY_DIR,
   MEMORY_FILE,
@@ -97,7 +98,7 @@ export interface PortfolioCustomer {
 }
 
 export interface ObjectFiles {
-  files: { kind: 'SOURCE' | 'TARGET' | 'DICTIONARY'; name: string }[];
+  files: { kind: 'SOURCE' | 'TARGET' | 'DICTIONARY' | 'SUGGESTIONS'; name: string }[];
 }
 
 type Result = { ok: true } | { ok: false; message: string };
@@ -142,8 +143,8 @@ export interface WorkspaceApi {
     { ok: true; chosen: boolean } | { ok: false; message: string }
   >;
   useBrowserStorage: () => Promise<Result>;
-  /** Copies a file the user added into the object's sources, target or dictionary folder. */
-  saveInput: (kind: 'sources' | 'target' | 'dictionary', file: File) => Promise<Result>;
+  /** Copies a file the user added into the object's sources, target, dictionary or suggestions folder. */
+  saveInput: (kind: 'sources' | 'target' | 'dictionary' | 'suggestions', file: File) => Promise<Result>;
   /** The source files kept with the open object, as files, for re-attaching their rows. */
   readSources: () => Promise<File[]>;
   /** Learning memory files: the general layer (workspace) or the open customer's layer. Text, or undefined when none yet. */
@@ -770,7 +771,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const o = openRef.current;
         if (!ctx || !o) return { ok: false, message: 'No business object is open.' };
         const dir =
-          kind === 'sources' ? SOURCES_DIR : kind === 'target' ? TARGET_DIR : DICTIONARY_DIR;
+          kind === 'sources' ? SOURCES_DIR : kind === 'target' ? TARGET_DIR : kind === 'dictionary' ? DICTIONARY_DIR : SUGGESTIONS_DIR;
         try {
           await ctx.port.writeBytes(
             inputPath(o.customerFolder, o.objectFolder, dir, file.name),
@@ -946,6 +947,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             ...(await names(SOURCES_DIR, 'SOURCE')),
             ...(await names(TARGET_DIR, 'TARGET')),
             ...(await names(DICTIONARY_DIR, 'DICTIONARY')),
+            ...(await names(SUGGESTIONS_DIR, 'SUGGESTIONS')),
           ],
         };
       },

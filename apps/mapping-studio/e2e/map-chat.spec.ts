@@ -158,4 +158,23 @@ test.describe('Map chat (M34)', () => {
     await page.getByTestId('chat-clear').click();
     await expect(page.getByTestId('chat-message-0')).toHaveCount(0);
   });
+
+  test('a running question can be cancelled and the text stays (M37)', async ({ page }) => {
+    await page.route(/:5174\//, async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('/health')) return route.fulfill({ json: { ok: true, jobs: ['map-assist'] } });
+      // The answer never comes; only Cancel ends the wait.
+      if (url.endsWith('/jobs/map-assist/run')) return new Promise<void>(() => undefined);
+      return route.abort();
+    });
+    await onMap(page);
+    await openChat(page);
+    await page.getByTestId('chat-input').fill('Where does Region come from?');
+    await page.getByTestId('chat-send').click();
+    await page.getByTestId('chat-cancel').click();
+    await expect(page.getByTestId('chat-error')).toContainText('Cancelled');
+    await expect(page.getByTestId('chat-input')).toHaveValue('Where does Region come from?');
+    await expect(page.getByTestId('chat-send')).toBeEnabled();
+    await expect(page.getByTestId('chat-message-0')).toHaveCount(0);
+  });
 });

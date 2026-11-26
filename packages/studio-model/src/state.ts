@@ -644,13 +644,24 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         action.imported.source.datasets.map((d) => ({ id: d.id as string, name: d.name })),
       );
       let next = state;
+      // A table takes one sheet per attach: the first. A second sheet for the same table waits, so it never replaces
+      // the first without the user choosing it.
+      const filled = new Set<string>();
       for (const m of matches) {
         const key = `${action.imported.source.id}/${m.incomingId}`;
         const ds = all.find((d) => d.id === m.datasetId);
         const file: AttachedFile = { imported: action.imported, incomingId: m.incomingId, overrides: {} };
-        next = ds
-          ? attachFile(next, ds, file, key)
-          : keepUnmatched(next, { key, imported: action.imported, incomingId: m.incomingId, name: m.incomingName, reason: 'It matches no table of this project.' });
+        if (ds && filled.has(ds.id as string)) {
+          next = keepUnmatched(next, { key, imported: action.imported, incomingId: m.incomingId, name: m.incomingName, reason: `Another sheet of this file already fills "${ds.name}". Assign this one by hand if you meant it instead.` });
+          continue;
+        }
+        if (!ds) {
+          next = keepUnmatched(next, { key, imported: action.imported, incomingId: m.incomingId, name: m.incomingName, reason: 'It matches no table of this project.' });
+          continue;
+        }
+        next = attachFile(next, ds, file, key);
+        const got = next.attached[ds.id as string];
+        if (got?.imported === action.imported && got.incomingId === m.incomingId) filled.add(ds.id as string);
       }
       return next === state ? state : syncRelationships(next, action.at);
     }

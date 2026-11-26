@@ -45,6 +45,7 @@ Each milestone ends with a demo check: something you can run or see.
 | M34 ✅ | Map chat | design 2026-11-25 | Fixed `map-assist` bridge job, validation, change cards beside the Map. |
 | M35 ✅ | Chat history and memory | design 2026-11-25 | Chat saved with the project (own schema entry, optional), undo of applied cards in the session, approved chat changes feed learning through the existing approval path. |
 | M36 ✅ | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |
+| M37 ✅ | Polish | M32 to M34 deferred | Second sheet for one table waits instead of replacing, Cancel stops the Claude call, undo for "Remove them and rebuild". |
 
 ## Decisions already made
 

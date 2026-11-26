@@ -55,6 +55,10 @@ test.describe('Map over structure-only tables (M31)', () => {
     await page.getByTestId('generate-confirm').click();
     await expect(page.getByTestId('stage-map-summary')).toContainText('2 of 6 fields mapped');
     await expect(page.getByTestId('generate-removals')).toHaveCount(0);
+    // The rebuild can be undone (M37).
+    await expect(page.getByTestId('undo-bar')).toContainText('Valid From');
+    await page.getByTestId('undo-bar').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByTestId('stage-map-summary')).toContainText('3 of 6 fields mapped');
   });
 
   test('both Map views list the structure-built tables and no data blocks mapping', async ({ page }) => {

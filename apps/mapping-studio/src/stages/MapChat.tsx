@@ -162,8 +162,8 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
       });
       setText('');
     } catch (e) {
-      // The typed text stays so nothing is lost.
-      setError(e instanceof Error ? e.message : 'The bridge did not answer.');
+      // The typed text stays so nothing is lost. A cancel by the user is not an error.
+      setError(abort.current?.signal.aborted ? 'Cancelled. Your question is still in the box.' : e instanceof Error ? e.message : 'The bridge did not answer.');
     } finally {
       setBusy(false);
     }
@@ -267,6 +267,11 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
           <Button appearance="primary" onClick={() => void ask()} disabled={busy || online !== true || !props.scope || block !== undefined || text.trim() === ''} data-testid="chat-send">
             {busy ? <Spinner size="tiny" /> : 'Send'}
           </Button>
+          {busy && (
+            <Button size="small" onClick={() => abort.current?.abort()} data-testid="chat-cancel">
+              Cancel
+            </Button>
+          )}
           <Button size="small" appearance="subtle" onClick={() => void togglePreview()} disabled={online !== true} data-testid="chat-preview-toggle">
             {preview === undefined ? 'Show what will be sent' : 'Hide what will be sent'}
           </Button>

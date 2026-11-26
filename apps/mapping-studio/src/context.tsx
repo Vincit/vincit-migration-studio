@@ -61,6 +61,8 @@ export interface StudioApi {
   conflictsByField: Map<string, MappingConflict[]>;
   /** Removes mappings and keeps the project as it was, so Undo can bring them back. */
   deleteMappings: (targets: readonly { structureId: string; fieldId: string }[]) => number;
+  /** Keeps the project as it is now, so the next change can be undone with the same Undo bar. */
+  rememberUndo: (message: string) => void;
   lastDeleted: { message: string } | undefined;
   undoDelete: () => void;
   dismissUndo: () => void;
@@ -213,6 +215,7 @@ export function StudioProvider({
     },
     [state.project],
   );
+  const rememberUndo = useCallback((message: string) => setDeleted({ before: state.project, message }), [state.project]);
   const undoDelete = useCallback(() => {
     if (!deleted) return;
     dispatch({ type: 'projectEdited', project: deleted.before });
@@ -392,6 +395,7 @@ export function StudioProvider({
       conflicts,
       conflictsByField,
       deleteMappings,
+      rememberUndo,
       lastDeleted: deleted ? { message: deleted.message } : undefined,
       undoDelete,
       dismissUndo: () => setDeleted(undefined),
@@ -419,6 +423,7 @@ export function StudioProvider({
       conflicts,
       conflictsByField,
       deleteMappings,
+      rememberUndo,
       deleted,
       undoDelete,
       stage,

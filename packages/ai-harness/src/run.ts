@@ -2,7 +2,15 @@ import { z } from 'zod';
 import { JOBS, type JobId } from './jobs.js';
 import { buildPayload } from './payload.js';
 
-export type Runner = (prompt: string) => Promise<string>;
+/** The part of an AbortSignal the harness needs (this package has no DOM or Node types). */
+export interface CancelSignal {
+  readonly aborted: boolean;
+  addEventListener(type: 'abort', listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: 'abort', listener: () => void): void;
+}
+
+/** Calls the model. When `signal` aborts, the call is stopped and rejects. */
+export type Runner = (prompt: string, signal?: CancelSignal) => Promise<string>;
 
 export interface RunDeps {
   /** Calls the model. Injected: the Claude CLI in the bridge, a fake in tests. */
@@ -11,6 +19,8 @@ export interface RunDeps {
   readonly loadPrompt: (jobId: JobId) => string | Promise<string>;
   /** Extra attempts after the first. Default 2. */
   readonly maxRetries?: number;
+  /** Aborts the run: the current call is stopped and no further attempt is made. */
+  readonly signal?: CancelSignal;
 }
 
 export interface Preview {
@@ -73,7 +83,9 @@ export async function runJob(jobId: JobId, input: unknown, deps: RunDeps): Promi
   let lastOutput: unknown = null;
   let issues: string[] = [];
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const answer = await deps.runner(prompt);
+    if (deps.signal?.aborted) throw new Error('The run was cancelled.');
+    const answer = await deps.runner(prompt, deps.signal);
+    if (deps.signal?.aborted) throw new Error('The run was cancelled.');
     issues = [];
     const parsed = parseJsonAnswer(answer);
     if (!parsed.ok) {

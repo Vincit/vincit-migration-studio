@@ -14,8 +14,9 @@ export interface ClaudeRunnerOptions {
 export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
   const command = options.command ?? 'claude';
   const timeoutMs = options.timeoutMs ?? 15 * 60_000;
-  return (prompt) =>
+  return (prompt, signal) =>
     new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error('The run was cancelled.'));
       const child = spawn(
         command,
         ['-p', '--output-format', 'json', '--allowedTools', 'WebSearch,WebFetch'],
@@ -27,6 +28,11 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
         child.kill('SIGTERM');
         reject(new Error(`Claude CLI timed out after ${timeoutMs} ms.`));
       }, timeoutMs);
+      const onAbort = () => {
+        child.kill('SIGTERM');
+        reject(new Error('The run was cancelled.'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       child.stdout.on('data', (d: Buffer) => (out += d.toString()));
       child.stderr.on('data', (d: Buffer) => (err += d.toString()));
       child.on('error', (e) => {
@@ -35,6 +41,7 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         if (code !== 0) return reject(new Error(`Claude CLI exited with ${code}: ${err.slice(0, 500)}`));
         try {
           const parsed = JSON.parse(out) as { result?: unknown; is_error?: boolean };

@@ -90,8 +90,14 @@ export function createBridge(options: BridgeOptions): Server {
           const p = await previewJob(id, input, loadPrompt);
           return send(res, p.ok ? 200 : 422, p, origin);
         }
+        // The browser gave up (Cancel, closed tab): stop the model call instead of paying for an answer nobody reads.
+        const gone = new AbortController();
+        res.on('close', () => {
+          if (!res.writableEnded) gone.abort();
+        });
         const result = await runJob(id, input, {
           runner: options.runner,
+          signal: gone.signal,
           loadPrompt,
           ...(options.maxRetries !== undefined ? { maxRetries: options.maxRetries } : {}),
         });

@@ -26,6 +26,7 @@ import { bridgeAvailable, previewProposeMapping, runProposeMapping, type BridgeP
 import { loadTemplates, saveTemplate } from '../lib/column-templates';
 import { mappingSheetWorkbook, tablePlanWorkbook } from '../lib/sheets';
 import { MIME, downloadFile } from '../lib/storage';
+import { UndoBar } from './UndoBar';
 
 const useStyles = makeStyles({
   card: {
@@ -59,7 +60,7 @@ const NONE = '(none)';
 /** Source structure: the structures of the tables the finalized suggestions need. */
 export function StructureStage() {
   const s = useStyles();
-  const { state, send, setStage } = useStudio();
+  const { state, send, setStage, rememberUndo } = useStudio();
   const plan = state.tablePlan;
   const finalized = state.proposal?.finalizedAt !== undefined;
   const status = structureStatus(plan, state.dictionary);
@@ -334,6 +335,7 @@ export function StructureStage() {
             </>
           )}
         </div>
+        <UndoBar />
         {removals.length > 0 && (
           <MessageBar intent="warning" data-testid="generate-removals">
             <MessageBarBody>
@@ -343,6 +345,7 @@ export function StructureStage() {
               <Button
                 size="small"
                 onClick={() => {
+                  rememberUndo(`Rebuilt the source tables and removed: ${removals.join('; ')}.`);
                   send({ type: 'structureApplied', force: true });
                 }}
                 data-testid="generate-confirm"

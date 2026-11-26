@@ -31,20 +31,26 @@ import { StructureSettings } from './StructureSettings';
 import { VisualMapper } from './VisualMapper';
 
 const useStyles = makeStyles({
-  cards: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-    gap: tokens.spacingHorizontalM,
-    marginBottom: tokens.spacingVerticalL,
-  },
-  card: {
+  panel: {
     backgroundColor: tokens.colorNeutralBackground1,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusMedium,
-    padding: tokens.spacingVerticalM,
+    marginBottom: tokens.spacingVerticalM,
+  },
+  summary: {
     display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spacingVerticalS,
+    gap: tokens.spacingHorizontalM,
+    alignItems: 'baseline',
+    padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
+    cursor: 'pointer',
+  },
+  line: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(140px, 1.1fr) 150px 110px minmax(190px, 1fr) minmax(120px, 0.8fr) auto',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalM,
+    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   row: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, flexWrap: 'wrap' },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -138,52 +144,66 @@ export function MapStage() {
           <MessageBarBody>{waiting.join(' ')}</MessageBarBody>
         </MessageBar>
       )}
-      <div className={s.cards} aria-label="Mapping completeness">
-        {completeness.map((c) => {
-          const st = target.structures.find((x) => x.id === c.targetStructureId)!;
-          const open =
-            c.unmappedRequired.length +
-            c.unmappedKeys.filter((k) => !c.unmappedRequired.includes(k)).length;
-          return (
-            <div key={st.id} className={s.card} data-testid={`completeness-${st.name}`}>
-              <div className={s.row}>
-                <Text weight="semibold" size={400}>
+      <details open className={s.panel} data-testid="completeness-panel">
+        <summary className={s.summary}>
+          <Text weight="semibold">Structures</Text>
+          <Text className={s.muted} data-testid="completeness-summary">
+            {completeness.reduce((n, c) => n + c.mappedFields, 0)} of{' '}
+            {completeness.reduce((n, c) => n + c.totalFields, 0)} fields mapped
+            {completeness.some((c) => !c.ready)
+              ? ` · ${completeness.filter((c) => !c.ready).length} of ${completeness.length} need required fields`
+              : ' · all required fields mapped'}
+          </Text>
+        </summary>
+        <div aria-label="Mapping completeness">
+          {completeness.map((c) => {
+            const st = target.structures.find((x) => x.id === c.targetStructureId)!;
+            const open =
+              c.unmappedRequired.length +
+              c.unmappedKeys.filter((k) => !c.unmappedRequired.includes(k)).length;
+            return (
+              <div key={st.id} className={s.line} data-testid={`completeness-${st.name}`}>
+                <Text weight="semibold" truncate wrap={false} title={st.name}>
                   {st.name}
                 </Text>
                 {c.ready ? (
-                  <Badge color="success">Required fields mapped</Badge>
+                  <Badge color="success" size="small">
+                    Required fields mapped
+                  </Badge>
                 ) : (
-                  <Badge color="danger">{open} required open</Badge>
+                  <Badge color="danger" size="small">
+                    {open} required open
+                  </Badge>
                 )}
+                <ProgressBar
+                  value={c.totalFields === 0 ? 0 : c.mappedFields / c.totalFields}
+                  aria-label={`${st.name} mapped`}
+                />
+                <Text size={200} data-testid={`completeness-text-${st.name}`}>
+                  {c.mappedFields} of {c.totalFields} fields mapped ({c.percentMapped}%)
+                </Text>
+                <Text size={200} className={s.muted}>
+                  {st.generation
+                    ? `Rows come from ${state.project.sourceDefinitions.flatMap((x) => x.datasets).find((d) => d.id === st.generation!.driverDatasetId)?.name ?? st.generation.driverDatasetId}`
+                    : 'Rows: automatic'}
+                </Text>
+                <span className={s.row}>
+                  <Button
+                    size="small"
+                    onClick={() => setFilter({ structureId: st.id, status: 'requiredUnmapped' })}
+                    disabled={c.unmappedRequired.length === 0}
+                  >
+                    Show required open
+                  </Button>
+                  <Button size="small" onClick={() => setSettings(st)}>
+                    Settings
+                  </Button>
+                </span>
               </div>
-              <ProgressBar
-                value={c.totalFields === 0 ? 0 : c.mappedFields / c.totalFields}
-                aria-label={`${st.name} mapped`}
-              />
-              <Text data-testid={`completeness-text-${st.name}`}>
-                {c.mappedFields} of {c.totalFields} fields mapped ({c.percentMapped}%)
-              </Text>
-              <Text className={s.muted}>
-                {st.generation
-                  ? `Rows come from ${state.project.sourceDefinitions.flatMap((x) => x.datasets).find((d) => d.id === st.generation!.driverDatasetId)?.name ?? st.generation.driverDatasetId}`
-                  : 'Rows: automatic'}
-              </Text>
-              <div className={s.row}>
-                <Button
-                  size="small"
-                  onClick={() => setFilter({ structureId: st.id, status: 'requiredUnmapped' })}
-                  disabled={c.unmappedRequired.length === 0}
-                >
-                  Show required open
-                </Button>
-                <Button size="small" onClick={() => setSettings(st)}>
-                  Settings
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </details>
 
       <UndoBar />
       <ProposalPanel />

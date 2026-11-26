@@ -52,7 +52,12 @@ export interface ChangeCard {
   why: string;
   /** The row was approved by the user: the card replaces something they accepted. */
   replacesApproved: boolean;
+  /** What the field's mapping looked like when the card was made; the card is not applied if it changed since. */
+  base?: string | undefined;
 }
+
+/** A comparable text for the mapping of one field ('' when it has none). */
+export const mappingFingerprint = (m: unknown): string => (m === undefined ? '' : JSON.stringify(m));
 
 const targetName = (f: Pick<TargetField, 'displayName' | 'technicalName'>): string => f.technicalName ?? f.displayName;
 const sourceName = (f: Pick<SourceField, 'displayName' | 'technicalName'>): string => f.technicalName ?? f.displayName;
@@ -231,6 +236,7 @@ export function validateChanges(
       constantText: c.constantText,
       why: c.why,
       replacesApproved,
+      base: mappingFingerprint(existing),
     });
   }
   return { cards, dropped };
@@ -249,6 +255,8 @@ export function applyCard(project: Project, card: ChangeCard, at: string): { pro
   if (existing?.status === 'mapped' && !card.replacesApproved)
     return { project, ok: false, reason: 'This mapping was approved since the answer. Ask again about this field.' };
   if (card.action === 'remove' && !existing) return { project, ok: false, reason: 'There is no mapping to remove any more.' };
+  if (card.base !== undefined && mappingFingerprint(existing) !== card.base)
+    return { project, ok: false, reason: 'This mapping changed since the answer. Ask again about this field.' };
   const next = applyChange(project, card, at);
   return next === project ? { project, ok: false, reason: 'The change could not be applied.' } : { project: next, ok: true };
 }

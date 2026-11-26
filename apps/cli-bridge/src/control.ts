@@ -21,8 +21,11 @@ export interface BridgeState {
   message?: string;
 }
 
-/** A process counts as the bridge when its command line names the bridge's own files. */
-export const isBridgeCommand = (command: string): boolean => /cli-bridge|start\.mjs/.test(command);
+/**
+ * A process counts as the bridge when it runs `start.mjs` and its working folder is the bridge's own folder. The text is
+ * the command line followed by the working folder.
+ */
+export const isBridgeCommand = (command: string): boolean => /start\.mjs[\s\S]*apps\/cli-bridge/.test(command);
 
 export function createBridgeControl(deps: BridgeControlDeps) {
   let busy: Promise<BridgeState> | undefined;

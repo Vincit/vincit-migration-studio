@@ -53,6 +53,8 @@ export function createClaudeRunner(options: ClaudeRunnerOptions = {}): Runner {
           reject(new Error('Claude CLI output was not JSON.'));
         }
       });
+      // Killing the CLI while the prompt is still being written must not crash the bridge.
+      child.stdin.on('error', () => undefined);
       child.stdin.end(prompt);
     });
 }

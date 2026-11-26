@@ -153,6 +153,7 @@ export type StudioAction =
   | { type: 'chatCardSkipped'; entryId: string; cardId: string }
   | { type: 'chatUndone'; entryId: string; cardId: string; at: string }
   | { type: 'chatCleared' }
+  | { type: 'undoRestored'; project: Project; data: StudioState['data']; attached: StudioState['attached']; at: string }
   | { type: 'runFinished'; run: TestRunResult };
 
 export function createStudioState(args: {
@@ -810,6 +811,10 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       delete rest[key];
       return withProject({ ...state, chat: setCard(state.chat, action.entryId, c.id, 'undone'), chatUndo: rest }, project);
     }
+
+    case 'undoRestored':
+      // Undo of a bigger change: the project together with the rows and attached files the change dropped.
+      return syncRelationships(withProject({ ...state, data: action.data, attached: action.attached }, action.project), action.at);
 
     case 'chatCleared':
       return { ...state, chat: [], chatUndo: {} };

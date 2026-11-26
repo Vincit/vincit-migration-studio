@@ -3,7 +3,7 @@ import { createBridgeControl, type BridgeControlDeps } from '../../../apps/cli-b
 
 /** A fake machine: what listens on the port, and what was killed or started. */
 function machine(over: Partial<{ listening: number | undefined; command: string; up: boolean; startWorks: boolean }> = {}) {
-  const m = { listening: 4242 as number | undefined, command: 'node start.mjs (apps/cli-bridge)', up: true, startWorks: true, killed: [] as number[], started: 0, ...over };
+  const m = { listening: 4242 as number | undefined, command: 'node start.mjs\nn/ws/apps/cli-bridge', up: true, startWorks: true, killed: [] as number[], started: 0, ...over };
   const deps: BridgeControlDeps = {
     probe: async () => (m.up ? { ok: true, jobs: ['map-assist'] } : { ok: false }),
     listeningPid: async () => m.listening,

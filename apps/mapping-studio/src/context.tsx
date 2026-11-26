@@ -61,8 +61,8 @@ export interface StudioApi {
   conflictsByField: Map<string, MappingConflict[]>;
   /** Removes mappings and keeps the project as it was, so Undo can bring them back. */
   deleteMappings: (targets: readonly { structureId: string; fieldId: string }[]) => number;
-  /** Keeps the project as it is now, so the next change can be undone with the same Undo bar. */
-  rememberUndo: (message: string) => void;
+  /** Sends a change and keeps what it replaces, so the same Undo bar can bring it back (until anything else changes the project). */
+  sendWithUndo: (event: StudioEvent, message: string) => void;
   lastDeleted: { message: string } | undefined;
   undoDelete: () => void;
   dismissUndo: () => void;
@@ -142,7 +142,7 @@ export function StudioProvider({
   const [stage, setStage] = useState<Stage>(initialStage ?? defaultStage());
   const [startup, setStartup] = useState<Stored>(boot.startup);
   const [lastOutput, setLastOutput] = useState<LocalRunResult | undefined>();
-  const [deleted, setDeleted] = useState<{ before: Project; message: string } | undefined>();
+  const [deleted, setDeleted] = useState<{ before: Project; after: Project; data: StudioState['data']; attached: StudioState['attached']; message: string } | undefined>();
   const [saveStatus, setSaveStatus] = useState<StudioApi['saveStatus']>({ state: 'idle' });
   const registry = useMemo(
     () => createBuiltInRegistry({ randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)) }),
@@ -208,19 +208,38 @@ export function StudioProvider({
       const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ', …' : '');
       setDeleted({
         before: state.project,
+        after: r.project,
+        data: state.data,
+        attached: state.attached,
         message: `${r.removed === 1 ? 'Mapping removed' : `${r.removed} mappings removed`}${list ? `: ${list}` : ''}.`,
       });
       dispatch({ type: 'projectEdited', project: r.project });
       return r.removed;
     },
-    [state.project],
+    [state.project, state.data, state.attached],
   );
-  const rememberUndo = useCallback((message: string) => setDeleted({ before: state.project, message }), [state.project]);
+  // The Undo bar is only good while the project is exactly what the change left (compared by content, because a replay of
+  // the change builds new objects).
+  const undoValid = useMemo(
+    () => deleted !== undefined && (deleted.after === state.project || JSON.stringify(deleted.after) === JSON.stringify(state.project)),
+    [deleted, state.project],
+  );
+  // Sends a change that can be undone with the Undo bar: the project, its rows and attached files are kept as they were.
+  const sendWithUndo = useCallback(
+    (event: StudioEvent, message: string) => {
+      const at = nowIso();
+      const action = { ...event, at } as StudioAction;
+      setDeleted({ before: state.project, after: reduce(state, action).project, data: state.data, attached: state.attached, message });
+      dispatch(action);
+    },
+    [state],
+  );
   const undoDelete = useCallback(() => {
     if (!deleted) return;
-    dispatch({ type: 'projectEdited', project: deleted.before });
+    // Only while nothing else changed the project since: otherwise Undo would wipe the later work.
+    if (undoValid) dispatch({ type: 'undoRestored', project: deleted.before, data: deleted.data, attached: deleted.attached, at: nowIso() });
     setDeleted(undefined);
-  }, [deleted]);
+  }, [deleted, undoValid]);
 
   const runSample = useCallback(
     (sample: SampleConfig) => {
@@ -395,8 +414,8 @@ export function StudioProvider({
       conflicts,
       conflictsByField,
       deleteMappings,
-      rememberUndo,
-      lastDeleted: deleted ? { message: deleted.message } : undefined,
+      sendWithUndo,
+      lastDeleted: deleted && undoValid ? { message: deleted.message } : undefined,
       undoDelete,
       dismissUndo: () => setDeleted(undefined),
       stage,
@@ -423,8 +442,9 @@ export function StudioProvider({
       conflicts,
       conflictsByField,
       deleteMappings,
-      rememberUndo,
+      sendWithUndo,
       deleted,
+      undoValid,
       undoDelete,
       stage,
       runSample,

@@ -2,7 +2,7 @@
 // Dev server only: lets the app start and restart the local Claude bridge from its status light.
 // Fixed actions, same-origin only, and a restart only ever stops a process that is the bridge itself.
 import { execFile, spawn } from 'node:child_process';
-import { openSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,11 @@ const control = createBridgeControl({
   },
   spawnBridge: () => {
     const log = openSync(join(tmpdir(), 'mms-bridge.log'), 'a');
-    spawn('npm', ['run', 'bridge'], { cwd: root, detached: true, stdio: ['ignore', log, log] }).unref();
+    const child = spawn('npm', ['run', 'bridge'], { cwd: root, detached: true, stdio: ['ignore', log, log] });
+    // A missing npm must not take the dev server down; the status light stays grey and says nothing started.
+    child.on('error', () => undefined);
+    child.unref();
+    closeSync(log);
   },
   wait: (ms) => new Promise((r) => setTimeout(r, ms)),
 });

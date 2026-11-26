@@ -60,7 +60,7 @@ const NONE = '(none)';
 /** Source structure: the structures of the tables the finalized suggestions need. */
 export function StructureStage() {
   const s = useStyles();
-  const { state, send, setStage, rememberUndo } = useStudio();
+  const { state, send, setStage, sendWithUndo } = useStudio();
   const plan = state.tablePlan;
   const finalized = state.proposal?.finalizedAt !== undefined;
   const status = structureStatus(plan, state.dictionary);
@@ -345,8 +345,7 @@ export function StructureStage() {
               <Button
                 size="small"
                 onClick={() => {
-                  rememberUndo(`Rebuilt the source tables and removed: ${removals.join('; ')}.`);
-                  send({ type: 'structureApplied', force: true });
+                  sendWithUndo({ type: 'structureApplied', force: true }, `Rebuilt the source tables and removed: ${removals.join('; ')}.`);
                 }}
                 data-testid="generate-confirm"
               >

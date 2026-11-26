@@ -19,6 +19,7 @@ const SavedCardSchema = z.strictObject({
   constantText: z.string().optional(),
   why: z.string(),
   replacesApproved: z.boolean(),
+  base: z.string().optional(),
 });
 
 export const ChatEntrySchema = z.strictObject({

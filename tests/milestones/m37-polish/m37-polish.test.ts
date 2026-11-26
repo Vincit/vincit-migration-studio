@@ -112,3 +112,44 @@ describe('M37 cancel reaches the bridge', () => {
     expect(r.status).toBe('needs-review');
   });
 });
+
+import { applyCard, validateChanges as _v } from '@mms/studio-model';
+describe('M37 review fixes', () => {
+  it('M37-06 an undo snapshot brings back the rows and attached files together with the project', () => {
+    let s = withTables();
+    s = reduce(s, { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n1\n2\n'), at: AT });
+    const snap = { project: s.project, data: s.data, attached: s.attached };
+    // Something removes the rows and the project changes (a rebuild).
+    const gone = { ...s, data: {}, attached: {} };
+    const back = reduce(gone, { type: 'undoRestored', ...snap, at: AT });
+    expect(back.data['ds-struct-ANLA']!.rows).toEqual([['1'], ['2']]);
+    expect(back.attached['ds-struct-ANLA']).toBeDefined();
+    expect(back.project).toEqual(s.project);
+  });
+
+  it('M37-07 a card made for an unmapped field is not applied after the user mapped it by hand', () => {
+    const s = withTables();
+    const st = s.project.targetDefinition!.structures[0]!;
+    const f = st.fields[0]!;
+    const { cards } = _v(s, { structureId: st.id as string, fieldId: f.id as string }, 'q', [
+      { sheet: st.displayName, field: f.technicalName ?? f.displayName, action: 'setConstant', constantText: 'X', why: 'w' },
+    ]);
+    expect(cards).toHaveLength(1);
+    const handMade = applyCard(s.project, { ...cards[0]!, constantText: 'MINE' }, AT).project;
+    const r = applyCard(handMade, cards[0]!, AT);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/changed since/i);
+    // Untouched field: still applies.
+    expect(applyCard(s.project, cards[0]!, AT).ok).toBe(true);
+  });
+});
+
+import { isBridgeCommand } from '../../../apps/cli-bridge/src/control.js';
+describe('M37 bridge check', () => {
+  it('M37-08 only start.mjs run from the bridge folder counts as the bridge', () => {
+    expect(isBridgeCommand('node start.mjs\nn/Users/x/ws/app/apps/cli-bridge')).toBe(true);
+    expect(isBridgeCommand('node start.mjs')).toBe(false);
+    expect(isBridgeCommand('some-db --dir /tmp/cli-bridge')).toBe(false);
+    expect(isBridgeCommand('node other.mjs\nn/Users/x/apps/cli-bridge')).toBe(false);
+  });
+});

@@ -61,6 +61,19 @@ test.describe('Map over structure-only tables (M31)', () => {
     await expect(page.getByTestId('stage-map-summary')).toContainText('3 of 6 fields mapped');
   });
 
+  test('the rebuild Undo goes away once the project changes, so it cannot wipe later work (M37 review)', async ({ page }) => {
+    await prefilled(page);
+    await page.getByTestId('structure-upload-input').setInputFiles(csv('cepc.csv', 'TABNAME,FIELDNAME\nCEPC,PRCTR'));
+    await page.getByTestId('generate-confirm').click();
+    await expect(page.getByTestId('undo-bar')).toBeVisible();
+    await goToStage(page, 'map');
+    await page.getByRole('tab', { name: 'Table' }).click();
+    await page.getByTestId('row-Company Codes-Profit Center').click();
+    await page.getByTestId('candidate-0').click();
+    await page.getByRole('button', { name: 'Save mapping' }).click();
+    await expect(page.getByTestId('undo-bar')).toHaveCount(0);
+  });
+
   test('both Map views list the structure-built tables and no data blocks mapping', async ({ page }) => {
     await prefilled(page);
     await page.getByTestId('generate-open-map').click();

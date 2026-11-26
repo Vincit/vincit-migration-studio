@@ -264,13 +264,13 @@ export type MapAssistOutput = z.infer<typeof MapAssistOutput>;
 /** Every change names a target field that was sent and, for a source, a field that is in the structure. */
 export function checkMapAssist(input: MapAssistInput, output: MapAssistOutput): string[] {
   const issues: string[] = [];
-  const targets = new Set(input.target.sheets.flatMap((s) => s.fields.map((f) => `${s.name}.${f.name}`)));
+  const targets = new Set(input.target.sheets.flatMap((s) => s.fields.map((f) => `${s.name}.${f.name}`.toLowerCase())));
   const sources = new Set(
     input.sourceTables.flatMap((t) => t.fields.map((f) => `${t.table}.${f.name}`.toUpperCase())),
   );
   for (const c of output.changes) {
     const key = `${c.sheet}.${c.field}`;
-    if (!targets.has(key)) issues.push(`"${key}" is not a target field.`);
+    if (!targets.has(key.toLowerCase())) issues.push(`"${key}" is not a target field.`);
     if (c.action === 'setDirect') {
       if (!c.source) issues.push(`"${key}": setDirect needs a source.`);
       else if (!sources.has(`${c.source.table}.${c.source.field}`.toUpperCase()))

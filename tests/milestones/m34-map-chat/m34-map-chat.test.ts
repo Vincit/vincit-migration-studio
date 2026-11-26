@@ -102,7 +102,10 @@ describe('M34 request, validation and apply', () => {
     expect(r.target.sheets.map((x) => x.name)).toEqual(['General']);
     expect(r.sourceTables.map((x) => x.table)).toEqual(['ANLA', 'T001']);
     expect(r.scope).toEqual({ sheet: 'General', field: 'Company Code' });
-    expect(r.current).toContainEqual({ sheet: 'General', field: 'Asset', kind: 'direct', sources: [{ table: 'ANLA', field: 'ANLN1' }], status: 'approved' });
+    // With a field selected only that field's current mapping is sent.
+    expect(r.current.map((c) => c.field)).toEqual(['Company Code']);
+    const whole = buildMapAssistRequest(s, { ...base, question: 'Which source?', history: [], scope: { structureId: i.structureId } })!;
+    expect(whole.current).toContainEqual({ sheet: 'General', field: 'Asset', kind: 'direct', sources: [{ table: 'ANLA', field: 'ANLN1' }], status: 'approved' });
     expect(JSON.stringify(r)).not.toContain('f-struct');
     expect(guard('map-assist', r).ok).toBe(true);
   });
@@ -159,5 +162,78 @@ describe('M34 request, validation and apply', () => {
     const { cards } = validateChanges(s, { structureId: i.structureId }, 'q', [{ sheet: 'General', field: 'Company Code', action: 'setDirect', source: { table: 'ANLA', field: 'BUKRS' }, why: 'x' }]);
     const once = applyChange(s.project, cards[0]!, AT);
     expect(applyChange(once, cards[0]!, AT).mappingDefinition.mappings).toHaveLength(1);
+  });
+});
+
+
+import { applyCard, mapAssistBlock, parseChanges } from '@mms/studio-model';
+
+describe('M34 review fixes', () => {
+  it('M34-12 a constant the field cannot hold is dropped before it becomes a card', () => {
+    const tgt = autoImportTarget({ name: 't.csv', content: 'Structure,Field,Type,Length,Importance,Key\nGeneral,Count,Integer,4,,' }, 'X');
+    if (!tgt.ok) throw new Error('t');
+    const s = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: 'X', at: AT }), { type: 'targetLoaded', target: tgt.value.target, at: AT });
+    const st = s.project.targetDefinition!.structures[0]!;
+    const bad = validateChanges(s, { structureId: st.id as string }, 'q', [{ sheet: 'General', field: 'Count', action: 'setConstant', constantText: 'ABC', why: 'x' }]);
+    expect(bad.cards).toEqual([]);
+    expect(bad.dropped.join(' ')).toContain('cannot hold');
+    const good = validateChanges(s, { structureId: st.id as string }, 'q', [{ sheet: 'General', field: 'Count', action: 'setConstant', constantText: '12', why: 'x' }]);
+    expect(good.cards).toHaveLength(1);
+  });
+
+  it('M34-13 malformed changes are dropped with a reason and the rest is kept', () => {
+    const r = parseChanges([
+      { sheet: 'S', field: 'F', action: 'setLookup', why: '' },
+      { sheet: 'S', field: 123, action: 'remove', why: 'x' },
+      { sheet: 'S', field: 'F', action: 'setConstant', constantText: 5, why: 'x' },
+      { sheet: 'S', field: 'G', action: 'remove', why: 'ok' },
+    ]);
+    expect(r.changes).toHaveLength(1);
+    expect(r.dropped).toHaveLength(3);
+    expect(parseChanges('nope').changes).toEqual([]);
+  });
+
+  it('M34-14 a field name counts only as a whole word in the question', () => {
+    const s = project(true);
+    const i = ids(s);
+    const change = [{ sheet: 'General', field: 'Asset', action: 'remove' as const, why: 'x' }];
+    expect(validateChanges(s, { structureId: i.structureId }, 'why is the assetclass column empty?', change).cards).toEqual([]);
+    expect(validateChanges(s, { structureId: i.structureId }, 'is Asset right?', change).cards).toHaveLength(1);
+  });
+
+  it('M34-15 removing a field that has no mapping is dropped', () => {
+    const s = project();
+    const i = ids(s);
+    const r = validateChanges(s, { structureId: i.structureId }, 'q', [{ sheet: 'General', field: 'Company Code', action: 'remove', why: 'x' }]);
+    expect(r.cards).toEqual([]);
+  });
+
+  it('M34-16 a card is checked again when applied: approved since, or gone', () => {
+    const s = project();
+    const i = ids(s);
+    const { cards } = validateChanges(s, { structureId: i.structureId }, 'q', [{ sheet: 'General', field: 'Company Code', action: 'setDirect', source: { table: 'ANLA', field: 'BUKRS' }, why: 'x' }]);
+    expect(applyCard(s.project, cards[0]!, AT).ok).toBe(true);
+    // the user approved that field by hand in the meantime
+    const approved = applyCard(s.project, { ...cards[0]! }, AT);
+    const hand = { ...approved.project, mappingDefinition: { ...approved.project.mappingDefinition, mappings: approved.project.mappingDefinition.mappings.map((m) => ({ ...m, status: 'mapped' as const })) } };
+    const again = applyCard(hand, cards[0]!, AT);
+    expect(again.ok).toBe(false);
+    expect(again.reason).toContain('approved');
+    expect(applyCard({ ...s.project, targetDefinition: undefined }, cards[0]!, AT).ok).toBe(false);
+  });
+
+  it('M34-17 long history texts are cut to what the job accepts, and a reason is given when nothing can be sent', () => {
+    const s = project();
+    const i = ids(s);
+    const r = buildMapAssistRequest(s, { ...base, question: 'q', history: [{ role: 'assistant', text: 'x'.repeat(9000) }], scope: { structureId: i.structureId } })!;
+    expect(r.history[0]!.text.length).toBeLessThanOrEqual(4000);
+    expect(guard('map-assist', r).ok).toBe(true);
+    const bare = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: 'X', at: AT }), { type: 'projectRenamed', name: 'A', businessEntity: 'X', at: AT });
+    expect(mapAssistBlock(bare, { structureId: 'nope' })).toBeDefined();
+    expect(mapAssistBlock(s, { structureId: i.structureId })).toBeUndefined();
+  });
+
+  it('M34-18 the job check uses the same case rule as the app', () => {
+    expect(checkMapAssist(input(), answer({ sheet: 'general', field: 'company code' }))).toEqual([]);
   });
 });

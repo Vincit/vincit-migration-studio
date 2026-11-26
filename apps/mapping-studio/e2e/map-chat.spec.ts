@@ -50,6 +50,20 @@ test.describe('Map chat (M34)', () => {
     await expect(page.getByTestId('chat-input')).toHaveValue('Where does Region come from?');
   });
 
+  test('a bridge started later is found with Check again', async ({ page }) => {
+    await page.route(/:5174\//, (route) => route.abort());
+    await onMap(page);
+    await openChat(page);
+    await expect(page.getByTestId('chat-offline')).toBeVisible();
+    await page.unroute(/:5174\//);
+    await fakeBridge(page, { reply: 'ok', changes: [] });
+    // A slow earlier check may already have found the bridge; either way the offline note must go.
+    await page.getByTestId('chat-recheck').click({ timeout: 3000 }).catch(() => undefined);
+    await expect(page.getByTestId('chat-offline')).toHaveCount(0);
+    await page.getByTestId('chat-input').fill('hello');
+    await expect(page.getByTestId('chat-send')).toBeEnabled();
+  });
+
   test('a question about the selected field gives a reply and a card; Apply makes a needs-review mapping, Skip drops the card', async ({ page }) => {
     await fakeBridge(page, {
       reply: 'Region comes from REGIO.',

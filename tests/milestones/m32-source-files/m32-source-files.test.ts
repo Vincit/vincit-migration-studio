@@ -140,3 +140,82 @@ describe('M32 align by column name', () => {
     expect(r.report.matched).toContainEqual({ field: 'ANLN1', column: 'AssetNo' });
   });
 });
+
+import { importCsv } from '@mms/file-import';
+
+const csv = (fileName: string, text: string) => {
+  const r = importCsv(text, { fileName });
+  if (!r.ok) throw new Error('csv');
+  return r.value;
+};
+const withTables = (): StudioState => reduce(structured(), { type: 'structureApplied', at: AT });
+const datasetCount = (s: StudioState) => s.project.sourceDefinitions.flatMap((x) => x.datasets).length;
+
+describe('M32 attach files to structure-built tables', () => {
+  it('M32-11 a file named like a table attaches to it and adds no table', () => {
+    const s = withTables();
+    const after = reduce(s, { type: 'filesAttached', imported: csv('S4H_ANLA_20261105.csv', 'ANLN1\n100\n200\n'), at: AT });
+    expect(datasetCount(after)).toBe(datasetCount(s));
+    expect(after.data['ds-struct-ANLA']).toEqual({ datasetId: 'ds-struct-ANLA', fieldIds: ['f-struct-ANLA-ANLN1'], rows: [['100'], ['200']] });
+  });
+
+  it('M32-12 a file that matches no table attaches nothing and says so', () => {
+    const s = withTables();
+    const imp = csv('MARA.csv', 'A\n1\n');
+    const after = reduce(s, { type: 'filesAttached', imported: imp, at: AT });
+    expect(after.data).toEqual(s.data);
+    expect(after.importDiagnostics[imp.source.id]!.map((d) => d.code)).toContain('ATTACH_NO_TABLE');
+  });
+
+  it('M32-13 an assignment attaches the file to the chosen table', () => {
+    const s = withTables();
+    const imp = csv('MARA.csv', 'ANLN1\n7\n');
+    const after = reduce(s, {
+      type: 'filesAttached',
+      imported: imp,
+      assignments: { [imp.source.datasets[0]!.id]: 'ds-struct-ANLA' },
+      at: AT,
+    });
+    expect(after.data['ds-struct-ANLA']!.rows).toEqual([['7']]);
+  });
+
+  it('M32-14 attaching again replaces the rows of that table', () => {
+    const one = reduce(withTables(), { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n1\n'), at: AT });
+    const two = reduce(one, { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n2\n3\n'), at: AT });
+    expect(two.data['ds-struct-ANLA']!.rows).toEqual([['2'], ['3']]);
+  });
+
+  it('M32-15 missing and extra columns are reported, and a file with no matching column is refused', () => {
+    const s = withTables();
+    const some = csv('ANLA.csv', 'ANLN1,ZZ\n1,x\n');
+    const codes = reduce(s, { type: 'filesAttached', imported: some, at: AT }).importDiagnostics[some.source.id]!.map((d) => d.code);
+    expect(codes).toContain('ATTACH_EXTRA_COLUMNS');
+    const none = csv('ANLA.csv', 'FOO\n1\n');
+    const refused = reduce(s, { type: 'filesAttached', imported: none, at: AT });
+    expect(refused.data).toEqual(s.data);
+    expect(refused.importDiagnostics[none.source.id]!.map((d) => d.code)).toContain('ATTACH_NO_MATCH');
+  });
+
+  it('M32-16 rebuilding the structure keeps the rows of a table that stays, aligned to its fields', () => {
+    const attached = reduce(withTables(), { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n100\n'), at: AT });
+    const grown = reduce(attached, {
+      type: 'dictionaryLoaded',
+      dictionary: dict([
+        ['ANLA', 'BUKRS', '1', '', '4', 'Company Code'],
+        ['ANLA', 'ANLN1', '2', 'X', '12', 'Main Asset Number'],
+      ]),
+      diagnostics: [],
+      at: AT,
+    });
+    const rebuilt = reduce(grown, { type: 'structureApplied', at: AT, force: true });
+    const d = rebuilt.data['ds-struct-ANLA']!;
+    const ids = rebuilt.project.sourceDefinitions.flatMap((x) => x.datasets).find((x) => x.id === 'ds-struct-ANLA')!.fields.map((f) => f.id);
+    expect(d.fieldIds).toEqual(ids);
+    expect(d.rows).toEqual([[null, '100']]);
+  });
+
+  it('M32-17 the run is marked out of date', () => {
+    const s = { ...withTables(), lastRun: {} as unknown as NonNullable<StudioState['lastRun']> };
+    expect(reduce(s, { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n1\n'), at: AT }).runStale).toBe(true);
+  });
+});

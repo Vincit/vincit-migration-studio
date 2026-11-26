@@ -71,3 +71,27 @@ export function alignToDataset(
     rows: incoming.rows.map((row) => order.map((i) => (i === undefined ? null : (row[i] ?? null)))),
   };
 }
+
+export interface TableMatch {
+  incomingId: string;
+  incomingName: string;
+  /** The dataset of the project the file goes to; none when no table has this name. */
+  datasetId?: string;
+}
+
+/**
+ * Which table each dataset of a read file belongs to, by name (case ignored). Tables built from structure
+ * win over files read earlier, so data never creates a second table with the same name.
+ */
+export function matchTables(
+  datasets: readonly { id: string; name: string }[],
+  incoming: readonly { id: string; name: string }[],
+): TableMatch[] {
+  const byName = new Map<string, string>();
+  for (const d of [...datasets].reverse()) byName.set(d.name.toLowerCase(), d.id);
+  for (const d of datasets) if (d.id.startsWith('ds-struct-')) byName.set(d.name.toLowerCase(), d.id);
+  return incoming.map((i) => {
+    const id = byName.get(i.name.toLowerCase());
+    return { incomingId: i.id, incomingName: i.name, ...(id ? { datasetId: id } : {}) };
+  });
+}

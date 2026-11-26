@@ -99,7 +99,7 @@ const ORDER_HELP: Record<string, string> = {
   target: 'Load or describe what you migrate to.',
   tables: 'Find which source tables the target needs.',
   structure: 'Give the structure of those tables.',
-  sources: 'Load the tables you migrate from.',
+  sources: 'Load the files you extracted from the source system.',
   map: 'Say where every target field comes from.',
   test: 'Try the mapping on real rows.',
   ready: 'Check everything before you save.',
@@ -312,7 +312,7 @@ export function Shell() {
                 {datasetsWithoutData(state)
                   .map((d) => d.name)
                   .join(', ')}
-                : their files are not in this project's sources folder. Add them in Sources before
+                : their files are not in this project's sources folder. Add them in Source files before
                 you test or run.
               </MessageBarBody>
               <Button
@@ -322,7 +322,7 @@ export function Shell() {
                   dismissStartup();
                 }}
               >
-                Go to Sources
+                Go to Source files
               </Button>
               <Button size="small" appearance="transparent" onClick={dismissStartup}>
                 Dismiss
@@ -333,7 +333,7 @@ export function Shell() {
           <MessageBar intent="info" data-testid="restored-banner">
             <MessageBarBody>
               Project “{startup.workspace.project.name}” was restored. Source rows are not saved, so
-              add the source files again (Sources) before you test or run.
+              add the source files again (Source files) before you test or run.
             </MessageBarBody>
             <Button
               size="small"
@@ -342,7 +342,7 @@ export function Shell() {
                 dismissStartup();
               }}
             >
-              Go to Sources
+              Go to Source files
             </Button>
             <Button size="small" appearance="transparent" onClick={dismissStartup}>
               Dismiss

@@ -119,7 +119,7 @@ export function OutputSection() {
             files first.
           </MessageBarBody>
           <Button size="small" onClick={() => setStage('sources')}>
-            Go to Sources
+            Go to Source files
           </Button>
         </MessageBar>
       )}

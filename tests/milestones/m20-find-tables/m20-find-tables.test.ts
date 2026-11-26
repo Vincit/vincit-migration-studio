@@ -39,7 +39,7 @@ const sheetRows = [
 
 describe('M20 stage order', () => {
   it('M20-01 order: Target, Tables, Structure (M29), Sources, Map, Test, Ready', () => {
-    expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready']);
+    expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'map', 'sources', 'test', 'ready']);
   });
 
   it('M20-02 Tables status: not started, proposed needs a look, accepted counts tables still to load', () => {

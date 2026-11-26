@@ -3,13 +3,13 @@ import type { StudioState } from './state.js';
 import { structureStatus } from './structure.js';
 import { missingTables } from './table-plan.js';
 
-export const STAGES = ['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready'] as const;
+export const STAGES = ['target', 'tables', 'structure', 'map', 'sources', 'test', 'ready'] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Record<Stage, string> = {
   target: 'Target',
   tables: 'Source suggestions',
   structure: 'Source structure',
-  sources: 'Sources',
+  sources: 'Source files',
   map: 'Map',
   test: 'Test',
   ready: 'Ready',
@@ -38,11 +38,19 @@ export function stageStatuses(
   const pending = rels.filter((r) => r.status === 'suggested').length;
   const confirmed = rels.filter((r) => r.status === 'confirmed').length;
 
+  const completeness = p.targetDefinition
+    ? computeCompleteness(p.targetDefinition, p.mappingDefinition)
+    : [];
+  const total = completeness.reduce((n, c) => n + c.totalFields, 0);
+  const mapped = completeness.reduce((n, c) => n + c.mappedFields, 0);
+  const allReady = completeness.length > 0 && completeness.every((c) => c.ready);
   const missing = datasets.filter((d) => !state.data[d.id]).length;
   const sources: StageStatus =
     datasets.length === 0
       ? { state: 'notStarted', summary: 'No files yet' }
-      : missing > 0
+      : missing === datasets.length && mapped === 0
+        ? { state: 'notStarted', summary: 'Waiting for the mapping' }
+        : missing > 0
         ? { state: 'attention', summary: `${plural(datasets.length, 'dataset')}, data not loaded` }
         : {
             // Joins are optional: only confirmed joins are used, so open suggestions never block anything.
@@ -95,12 +103,6 @@ export function stageStatuses(
           summary: `Received ${received.received.length} of ${plural(received.needed.length, 'table')}`,
         };
 
-  const completeness = p.targetDefinition
-    ? computeCompleteness(p.targetDefinition, p.mappingDefinition)
-    : [];
-  const total = completeness.reduce((n, c) => n + c.totalFields, 0);
-  const mapped = completeness.reduce((n, c) => n + c.mappedFields, 0);
-  const allReady = completeness.length > 0 && completeness.every((c) => c.ready);
   const mapErrors = preflight.filter((d) => d.severity === 'error').length;
   const map: StageStatus =
     total === 0

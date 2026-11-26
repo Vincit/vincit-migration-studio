@@ -208,7 +208,7 @@ describe('M29 structure status', () => {
   });
 
   it('M29-15 the stage sits between Source suggestions and Sources', () => {
-    expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'sources', 'map', 'test', 'ready']);
+    expect([...STAGES]).toEqual(['target', 'tables', 'structure', 'map', 'sources', 'test', 'ready']);
     expect(STAGE_LABELS.structure).toBe('Source structure');
   });
 });

@@ -17,15 +17,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('Source suggestions (M28)', () => {
-  test('the stages are Target, Source suggestions, Source structure, Sources, Map, Test, Ready', async ({ page }) => {
+  test('the stages are Target, Source suggestions, Source structure, Map, Source files, Test, Ready', async ({ page }) => {
     await openApp(page);
     const labels = await page.locator('nav[aria-label="Stages"] button').allInnerTexts();
     expect(labels.map((l) => l.split('\n')[0])).toEqual([
       '1. Target',
       '2. Source suggestions',
       '3. Source structure',
-      '4. Sources',
-      '5. Map',
+      '4. Map',
+      '5. Source files',
       '6. Test',
       '7. Ready',
     ]);

@@ -7,7 +7,7 @@ test.describe('application shell (SPEC-021)', () => {
     await expect(page.getByTestId('project-name')).toHaveText('New migration project');
     await expect(page.getByTestId('project-entity')).toHaveText('Business object');
     for (const [id, label] of [
-      ['sources', 'Sources'],
+      ['sources', 'Source files'],
       ['target', 'Target'],
       ['map', 'Map'],
       ['test', 'Test'],

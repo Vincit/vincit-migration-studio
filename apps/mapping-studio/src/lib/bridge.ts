@@ -56,3 +56,32 @@ export const previewMapAssist = (
 
 export const runMapAssist = (req: MapAssistRequest, signal?: AbortSignal): Promise<BridgeRun> =>
   post('/jobs/map-assist/run', req, signal);
+
+/**
+ * Start and restart of the bridge, offered by the dev server only (`/__bridge/*`). In a built app these answer 404, so
+ * `undefined` means "no control here": the status light still shows, without buttons.
+ */
+export interface BridgeState {
+  state: 'running' | 'stopped';
+  jobs: string[];
+  message?: string;
+}
+
+async function control(action: 'status' | 'start' | 'restart'): Promise<BridgeState | undefined> {
+  try {
+    const res = await fetch(`/__bridge/${action}`, { method: action === 'status' ? 'GET' : 'POST' });
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as Partial<BridgeState>;
+    return body.state === 'running' || body.state === 'stopped'
+      ? { state: body.state, jobs: body.jobs ?? [], ...(body.message ? { message: body.message } : {}) }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const bridgeControl = {
+  status: () => control('status'),
+  start: () => control('start'),
+  restart: () => control('restart'),
+};

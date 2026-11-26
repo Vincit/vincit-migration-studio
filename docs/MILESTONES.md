@@ -43,8 +43,8 @@ Each milestone ends with a demo check: something you can run or see.
 | M32 ✅ | Source files, part 1 | design 2026-11-25 | Upload screen for source files, file-to-table matching, attach by column name, matched/missing/extra report. |
 | M33 ✅ | Run on attached data | design 2026-11-25 | Test and full run on structure-built tables with attached data; no duplicate tables. |
 | M34 ✅ | Map chat | design 2026-11-25 | Fixed `map-assist` bridge job, validation, change cards beside the Map. |
-| M35 | Chat history and memory | design 2026-11-25 | Chat saved with the project, undo, accepted changes feed learning memory. |
-| M36 | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |
+| M35 ✅ | Chat history and memory | design 2026-11-25 | Chat saved with the project (own schema entry, optional), undo of applied cards in the session, approved chat changes feed learning through the existing approval path. |
+| M36 ✅ | Bridge status | 047 | Status light (green running, red not running), Start bridge, Restart bridge with confirmation, via a dev-server endpoint. |
 
 ## Decisions already made
 

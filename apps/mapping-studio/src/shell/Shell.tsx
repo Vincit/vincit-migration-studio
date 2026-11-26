@@ -17,6 +17,7 @@ import {
 import { STAGES, STAGE_LABELS } from '@mms/studio-model';
 import { useState } from 'react';
 import { FileButton, StageBadge } from '../components/common';
+import { BridgeStatus } from './BridgeStatus';
 import { useStudio } from '../context';
 import { Brand } from '../components/brand';
 import { useOptionalWorkspace } from '../workspace';
@@ -283,6 +284,7 @@ export function Shell() {
           />
         </div>
         <div className={s.headerFacts} aria-label="Project context">
+          <BridgeStatus />
           <Text size={200} data-testid="autosave-status" style={{ color: 'inherit' }}>
             {saveStatus.state === 'saved'
               ? `Autosaved ${savedTime}`

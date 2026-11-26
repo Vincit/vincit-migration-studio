@@ -130,7 +130,7 @@ test.describe('Map chat (M34)', () => {
     await expect(preview).not.toContainText('"rows"');
   });
 
-  test('the conversation stays after leaving the Map and after a reload; Undo puts the mapping back (M35)', async ({ page }) => {
+  test('the conversation stays after leaving the Map; Undo puts the mapping back (M35)', async ({ page }) => {
     await fakeBridge(page, {
       reply: 'Region comes from REGIO.',
       changes: [{ sheet: 'Profit Center', field: 'Region', action: 'setDirect', source: { table: 'CEPC', field: 'REGIO' }, why: 'Same meaning.' }],

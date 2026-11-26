@@ -141,7 +141,7 @@ describe('M32 align by column name', () => {
   });
 });
 
-import { importCsv } from '@mms/file-import';
+import { importCsv, sourceFromDictionary } from '@mms/file-import';
 
 const csv = (fileName: string, text: string) => {
   const r = importCsv(text, { fileName });
@@ -161,21 +161,14 @@ describe('M32 attach files to structure-built tables', () => {
 
   it('M32-12 a file that matches no table attaches nothing and says so', () => {
     const s = withTables();
-    const imp = csv('MARA.csv', 'A\n1\n');
-    const after = reduce(s, { type: 'filesAttached', imported: imp, at: AT });
+    const after = reduce(s, { type: 'filesAttached', imported: csv('MARA.csv', 'A\n1\n'), at: AT });
     expect(after.data).toEqual(s.data);
-    expect(after.importDiagnostics[imp.source.id]!.map((d) => d.code)).toContain('ATTACH_NO_TABLE');
+    expect(after.unmatched[0]).toMatchObject({ name: 'MARA' });
   });
 
   it('M32-13 an assignment attaches the file to the chosen table', () => {
-    const s = withTables();
-    const imp = csv('MARA.csv', 'ANLN1\n7\n');
-    const after = reduce(s, {
-      type: 'filesAttached',
-      imported: imp,
-      assignments: { [imp.source.datasets[0]!.id]: 'ds-struct-ANLA' },
-      at: AT,
-    });
+    const s = reduce(withTables(), { type: 'filesAttached', imported: csv('MARA.csv', 'ANLN1\n7\n'), at: AT });
+    const after = reduce(s, { type: 'fileAssigned', key: s.unmatched[0]!.key, datasetId: 'ds-struct-ANLA', at: AT });
     expect(after.data['ds-struct-ANLA']!.rows).toEqual([['7']]);
   });
 
@@ -185,15 +178,13 @@ describe('M32 attach files to structure-built tables', () => {
     expect(two.data['ds-struct-ANLA']!.rows).toEqual([['2'], ['3']]);
   });
 
-  it('M32-15 missing and extra columns are reported, and a file with no matching column is refused', () => {
+  it('M32-15 extra columns are listed, and a file with no matching column is refused and kept', () => {
     const s = withTables();
-    const some = csv('ANLA.csv', 'ANLN1,ZZ\n1,x\n');
-    const codes = reduce(s, { type: 'filesAttached', imported: some, at: AT }).importDiagnostics[some.source.id]!.map((d) => d.code);
-    expect(codes).toContain('ATTACH_EXTRA_COLUMNS');
-    const none = csv('ANLA.csv', 'FOO\n1\n');
-    const refused = reduce(s, { type: 'filesAttached', imported: none, at: AT });
+    const some = reduce(s, { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1,ZZ\n1,x\n'), at: AT });
+    expect(some.attached['ds-struct-ANLA']).toBeDefined();
+    const refused = reduce(s, { type: 'filesAttached', imported: csv('ANLA.csv', 'FOO\n1\n'), at: AT });
     expect(refused.data).toEqual(s.data);
-    expect(refused.importDiagnostics[none.source.id]!.map((d) => d.code)).toContain('ATTACH_NO_MATCH');
+    expect(refused.unmatched[0]!.reason).toContain('no column');
   });
 
   it('M32-16 rebuilding the structure keeps the rows of a table that stays, aligned to its fields', () => {
@@ -217,5 +208,80 @@ describe('M32 attach files to structure-built tables', () => {
   it('M32-17 the run is marked out of date', () => {
     const s = { ...withTables(), lastRun: {} as unknown as NonNullable<StudioState['lastRun']> };
     expect(reduce(s, { type: 'filesAttached', imported: csv('ANLA.csv', 'ANLN1\n1\n'), at: AT }).runStale).toBe(true);
+  });
+});
+
+describe('M32 review fixes', () => {
+  const two = (): StudioState => {
+    const t = autoImportTarget({ name: 't.csv', content: 'Structure,Field,Type,Length,Importance,Key\nGeneral,A,Text,4,mandatory,X' }, 'X');
+    if (!t.ok) throw new Error('t');
+    let s = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: 'X', at: AT }), { type: 'targetLoaded', target: t.value.target, at: AT });
+    s = reduce(s, { type: 'sourceAdded', imported: sourceFromDictionary(dict([['T1', 'A', '1', '', '', ''], ['T1', 'B', '2', '', '', ''], ['T2', 'A', '1', '', '', '']])), at: AT });
+    return s;
+  };
+
+  it('M32-18 an exact name wins over a normalized one, so look-alike columns are not swapped', () => {
+    const d = ds([['f1', 'COMP_CODE', 'COMP_CODE'], ['f2', 'COMPCODE', 'COMPCODE']]);
+    const r = alignToDataset(d, inc(['COMPCODE', 'COMP_CODE'], [['b', 'a']]));
+    expect(r.ok && r.rows).toEqual([['a', 'b']]);
+  });
+
+  it('M32-19 duplicate headers: the report names the extra column by id', () => {
+    const r = alignToDataset(ANLA, inc(['BUKRS', 'BUKRS'], [['1', '2']]));
+    expect(r.report.extraColumns).toEqual([{ id: 'i1', name: 'BUKRS' }]);
+  });
+
+  it('M32-20 a file that matches nothing is kept with its reason, not lost', () => {
+    const imp = csv('MARA.csv', 'A\n1\n');
+    const s = reduce(two(), { type: 'filesAttached', imported: imp, at: AT });
+    expect(s.unmatched).toHaveLength(1);
+    expect(s.unmatched[0]).toMatchObject({ name: 'MARA' });
+    // the same file again does not add a second entry
+    expect(reduce(s, { type: 'filesAttached', imported: imp, at: AT }).unmatched).toHaveLength(1);
+  });
+
+  it('M32-21 assigning a file attaches it and removes it from the list; the report is kept', () => {
+    const s0 = reduce(two(), { type: 'filesAttached', imported: csv('MARA.csv', 'A,B\n1,2\n'), at: AT });
+    const s = reduce(s0, { type: 'fileAssigned', key: s0.unmatched[0]!.key, datasetId: 'ds-struct-T1', at: AT });
+    expect(s.unmatched).toHaveLength(0);
+    expect(s.data['ds-struct-T1']!.rows).toEqual([['1', '2']]);
+    expect(s.attached['ds-struct-T1']).toBeDefined();
+  });
+
+  it('M32-22 a manual column fix changes that table only and survives a later fix elsewhere', () => {
+    let s = reduce(two(), { type: 'filesAttached', imported: csv('T1.csv', 'A,Other\n1,2\n'), at: AT });
+    s = reduce(s, { type: 'filesAttached', imported: csv('T2.csv', 'A\n9\n'), at: AT });
+    const col = s.attached['ds-struct-T1']!.imported.source.datasets[0]!.fields[1]!.id;
+    s = reduce(s, { type: 'columnFixed', datasetId: 'ds-struct-T1', columnId: col, fieldId: 'f-struct-T1-B', at: AT });
+    expect(s.data['ds-struct-T1']!.rows).toEqual([['1', '2']]);
+    expect(s.data['ds-struct-T2']!.rows).toEqual([['9']]);
+    const undone = reduce(s, { type: 'columnFixed', datasetId: 'ds-struct-T1', columnId: col, fieldId: '', at: AT });
+    expect(undone.data['ds-struct-T1']!.rows).toEqual([['1', null]]);
+  });
+
+  it('M32-23 adding an unmatched sheet as its own table never adds a table for a sheet that matches', () => {
+    const imp = csv('Notes.csv', 'X\n1\n');
+    let s = reduce(two(), { type: 'filesAttached', imported: imp, at: AT });
+    s = reduce(s, { type: 'unmatchedAdded', key: s.unmatched[0]!.key, at: AT });
+    expect(s.unmatched).toHaveLength(0);
+    expect(s.project.sourceDefinitions.flatMap((x) => x.datasets).filter((d) => d.name === 'Notes')).toHaveLength(1);
+  });
+
+  it('M32-24 reopening: rowsAttached on a project with structure tables attaches by name', () => {
+    const s = reduce(two(), { type: 'rowsAttached', imported: csv('T1.csv', 'B,A\n2,1\n'), at: AT });
+    expect(s.data['ds-struct-T1']!.rows).toEqual([['1', '2']]);
+  });
+
+  it('M32-25 a rebuilt structure re-reads the attached file, so a column that was extra now fills', () => {
+    let s = reduce(two(), { type: 'filesAttached', imported: csv('T2.csv', 'A,NEWF\n9,8\n'), at: AT });
+    expect(s.data['ds-struct-T2']!.rows).toEqual([['9']]);
+    s = reduce(s, { type: 'sourceAdded', imported: sourceFromDictionary(dict([['T1', 'A', '1', '', '', ''], ['T1', 'B', '2', '', '', ''], ['T2', 'A', '1', '', '', ''], ['T2', 'NEWF', '2', '', '', '']])), at: AT });
+    expect(s.data['ds-struct-T2']!.rows).toEqual([['9', '8']]);
+  });
+
+  it('M32-26 data-first projects keep the data-not-loaded alarm', () => {
+    const imp = csv('T.csv', 'A\n1\n');
+    const s = reduce(createStudioState({ id: 'p', name: 'A', businessEntity: 'X', at: AT }), { type: 'sourceAdded', imported: { ...imp, rows: [] }, at: AT });
+    expect(stageStatuses(s).sources.state).toBe('attention');
   });
 });

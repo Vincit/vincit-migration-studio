@@ -10,6 +10,7 @@ import {
   type SourceRows,
   type TargetDefinition,
   type SourceDefinition,
+  type SourceDataset,
 } from '@mms/mapping-core';
 import { applyFieldDictionary, sourceFromDictionary, STRUCTURE_SOURCE_ID, type FieldDictionary, type ImportedSource } from '@mms/file-import';
 import { suggestRelationships, type DatasetData } from '@mms/relationships';
@@ -22,7 +23,7 @@ import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } f
 import { mergeProposal } from './fill.js';
 import { applyGapAnswers, generationBlock } from './generate.js';
 import { structureStatus } from './structure.js';
-import { alignToDataset, incomingTable, matchTables } from './attach.js';
+import { alignAttached, matchTables, type AttachedFile, type UnmatchedFile } from './attach.js';
 import {
   markSnapshot,
   restoreSnapshot,
@@ -51,6 +52,10 @@ export interface StudioState {
   tablePlan: TablePlan | undefined;
   /** Proposed mapping (step 4 Map). Advice only until applied. Saved with the project. */
   proposal: Proposal | undefined;
+  /** Files attached to tables, by dataset id, with their manual column fixes. Not saved (rows are not saved). */
+  attached: Readonly<Record<string, AttachedFile>>;
+  /** Files, or sheets of files, that went to no table, with the reason. */
+  unmatched: readonly UnmatchedFile[];
   lastRun: TestRunResult | undefined;
   /** The project changed since lastRun, so its results may be out of date. */
   runStale: boolean;
@@ -131,15 +136,10 @@ export type StudioAction =
   | { type: 'proposalApproved'; bands: readonly Band[]; at: string }
   | { type: 'workspaceLoaded'; workspace: Workspace }
   | { type: 'rowsAttached'; imported: ImportedSource; at: string }
-  | {
-      type: 'filesAttached';
-      imported: ImportedSource;
-      /** Incoming dataset id -> project dataset id, chosen by hand. */
-      assignments?: Record<string, string>;
-      /** Incoming field id -> project field id, chosen by hand. */
-      overrides?: Record<string, string>;
-      at: string;
-    }
+  | { type: 'filesAttached'; imported: ImportedSource; at: string }
+  | { type: 'fileAssigned'; key: string; datasetId: string; at: string }
+  | { type: 'columnFixed'; datasetId: string; columnId: string; /** '' = ignore the column */ fieldId: string; at: string }
+  | { type: 'unmatchedAdded'; key: string; at: string }
   | { type: 'projectReset'; id: string; name: string; businessEntity: string; at: string }
   | { type: 'projectEdited'; project: Project }
   | { type: 'runFinished'; run: TestRunResult };
@@ -179,6 +179,8 @@ export function createStudioState(args: {
     tablePlan: undefined,
     proposal: undefined,
     lastRun: undefined,
+    attached: {},
+    unmatched: [],
     runStale: false,
   };
 }
@@ -267,6 +269,12 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       // Tables built from structure keep their attached rows, put into the new field order.
       if (source.id === STRUCTURE_SOURCE_ID) {
         for (const d of enriched.datasets) {
+          const file = state.attached[d.id];
+          const again = file ? alignAttached(d, file) : undefined;
+          if (again?.ok) {
+            data[d.id] = { datasetId: d.id, fieldIds: d.fields.map((f) => f.id), rows: again.rows };
+            continue;
+          }
           const kept = state.data[d.id];
           if (!kept || !oldIds.has(d.id)) continue;
           const at = new Map(kept.fieldIds.map((id, i) => [id as string, i] as const));
@@ -299,6 +307,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       const gone = state.project.sourceDefinitions.find((s) => s.id === action.sourceId);
       if (!gone) return state;
       const ids = new Set(gone.datasets.map((d) => d.id as string));
+      const attachedLeft = Object.fromEntries(Object.entries(state.attached).filter(([id]) => !ids.has(id)));
       const data = Object.fromEntries(Object.entries(state.data).filter(([id]) => !ids.has(id)));
       const diag = Object.fromEntries(
         Object.entries(state.importDiagnostics).filter(([k]) => k !== action.sourceId),
@@ -315,7 +324,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         ),
       );
       return syncRelationships(
-        withProject(state, project, { data, importDiagnostics: diag }),
+        withProject(state, project, { data, importDiagnostics: diag, attached: attachedLeft }),
         action.at,
       );
     }
@@ -615,61 +624,67 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
       };
 
     case 'filesAttached': {
-      const diagnostics: Diagnostic[] = [];
-      const all = new Map(
-        state.project.sourceDefinitions.flatMap((x) => x.datasets).map((d) => [d.id as string, d] as const),
-      );
+      const all = state.project.sourceDefinitions.flatMap((x) => x.datasets);
       const matches = matchTables(
-        [...all.values()],
+        all.map((d) => ({ id: d.id as string, name: d.name })),
         action.imported.source.datasets.map((d) => ({ id: d.id as string, name: d.name })),
       );
-      const data: Record<string, SourceRows> = { ...state.data };
-      let changed = false;
+      let next = state;
       for (const m of matches) {
-        const targetId = action.assignments?.[m.incomingId] ?? m.datasetId;
-        const ds = targetId ? all.get(targetId) : undefined;
-        if (!ds || !incomingTable(action.imported, m.incomingId)) {
-          diagnostics.push({
-            severity: 'warning',
-            code: 'ATTACH_NO_TABLE',
-            message: `"${m.incomingName}" matches no table of this project, so it was not used. Assign it to a table to use it.`,
-          });
-          continue;
-        }
-        const table = incomingTable(action.imported, m.incomingId)!;
-        const aligned = alignToDataset(ds, table, action.overrides);
-        if (!aligned.ok) {
-          diagnostics.push({
-            severity: 'error',
-            code: 'ATTACH_NO_MATCH',
-            message: `"${m.incomingName}" has no column that fits "${ds.name}" (columns: ${aligned.report.extra.join(', ')}), so it was not used.`,
-          });
-          continue;
-        }
-        data[ds.id] = { datasetId: ds.id, fieldIds: ds.fields.map((f) => f.id), rows: aligned.rows };
-        changed = true;
-        if (aligned.report.missing.length > 0)
-          diagnostics.push({
-            severity: 'warning',
-            code: 'ATTACH_MISSING_COLUMNS',
-            message: `"${ds.name}": the file has no column for ${aligned.report.missing.join(', ')}; those cells are empty.`,
-          });
-        if (aligned.report.extra.length > 0)
-          diagnostics.push({
-            severity: 'warning',
-            code: 'ATTACH_EXTRA_COLUMNS',
-            message: `"${ds.name}": the file has columns that are not in the structure and were ignored: ${aligned.report.extra.join(', ')}.`,
-          });
+        const key = `${action.imported.source.id}/${m.incomingId}`;
+        const ds = all.find((d) => d.id === m.datasetId);
+        const file: AttachedFile = { imported: action.imported, incomingId: m.incomingId, overrides: {} };
+        next = ds
+          ? attachFile(next, ds, file, key)
+          : keepUnmatched(next, { key, imported: action.imported, incomingId: m.incomingId, name: m.incomingName, reason: 'It matches no table of this project.' });
       }
-      return {
-        ...state,
-        data,
-        importDiagnostics: { ...state.importDiagnostics, [action.imported.source.id]: [...action.imported.diagnostics, ...diagnostics] },
-        runStale: changed ? state.lastRun !== undefined || state.runStale : state.runStale,
+      return next;
+    }
+
+    case 'fileAssigned': {
+      const u = state.unmatched.find((x) => x.key === action.key);
+      const ds = state.project.sourceDefinitions.flatMap((x) => x.datasets).find((d) => d.id === action.datasetId);
+      if (!u || !ds) return state;
+      return attachFile(state, ds, { imported: u.imported, incomingId: u.incomingId, overrides: {} }, u.key);
+    }
+
+    case 'columnFixed': {
+      const file = state.attached[action.datasetId];
+      const ds = state.project.sourceDefinitions.flatMap((x) => x.datasets).find((d) => d.id === action.datasetId);
+      if (!file || !ds) return state;
+      // One column per field: a new pick replaces an earlier pick for the same field, and '' ignores the column.
+      const overrides = Object.fromEntries(
+        Object.entries(file.overrides).filter(([col, f]) => col !== action.columnId && f !== action.fieldId),
+      );
+      if (action.fieldId !== '') overrides[action.columnId] = action.fieldId;
+      return attachFile(state, ds, { ...file, overrides }, `${file.imported.source.id}/${file.incomingId}`);
+    }
+
+    case 'unmatchedAdded': {
+      const u = state.unmatched.find((x) => x.key === action.key);
+      if (!u) return state;
+      // Only this dataset of the file becomes a table; the other sheets went where they matched.
+      const only: ImportedSource = {
+        ...u.imported,
+        source: { ...u.imported.source, datasets: u.imported.source.datasets.filter((d) => d.id === u.incomingId) },
+        rows: u.imported.rows.filter((r) => r.datasetId === u.incomingId),
       };
+      const old = state.project.sourceDefinitions.find((s) => s.id === only.source.id);
+      const merged: ImportedSource = old
+        ? {
+            ...only,
+            source: { ...only.source, datasets: [...old.datasets.filter((d) => d.id !== u.incomingId), ...only.source.datasets] },
+            rows: [...Object.values(state.data).filter((r) => old.datasets.some((d) => d.id === r.datasetId && d.id !== u.incomingId)), ...only.rows],
+          }
+        : only;
+      const added = reduce(state, { type: 'sourceAdded', imported: merged, at: action.at });
+      return { ...added, unmatched: added.unmatched.filter((x) => x.key !== action.key) };
     }
 
     case 'rowsAttached': {
+      // With tables built from structure, a reopened project attaches its files by name like a new upload.
+      if (state.project.sourceDefinitions.some((s) => s.id === STRUCTURE_SOURCE_ID))
+        return reduce(state, { type: 'filesAttached', imported: action.imported, at: action.at });
       const diagnostics: Diagnostic[] = [];
       const data: Record<string, SourceRows> = { ...state.data };
       const datasets = new Map(
@@ -816,4 +831,30 @@ export function generationRemovals(state: StudioState): string[] {
     })
     .map((st) => `Row generation of ${st.displayName}`);
   return [...lost, ...joins, ...generations];
+}
+
+
+/** Put a file's rows into a table by column name and remember the file, or keep it as unmatched with the reason. */
+function attachFile(state: StudioState, ds: SourceDataset, file: AttachedFile, key: string): StudioState {
+  const aligned = alignAttached(ds, file);
+  if (!aligned?.ok) {
+    return keepUnmatched(state, {
+      key,
+      imported: file.imported,
+      incomingId: file.incomingId,
+      name: file.imported.source.datasets.find((d) => d.id === file.incomingId)?.name ?? file.incomingId,
+      reason: `It has no column that fits "${ds.name}" (columns: ${aligned?.report.extra.join(', ') ?? ''}).`,
+    });
+  }
+  return {
+    ...state,
+    data: { ...state.data, [ds.id]: { datasetId: ds.id, fieldIds: ds.fields.map((f) => f.id), rows: aligned.rows } },
+    attached: { ...state.attached, [ds.id]: file },
+    unmatched: state.unmatched.filter((u) => u.key !== key),
+    runStale: state.lastRun !== undefined || state.runStale,
+  };
+}
+
+function keepUnmatched(state: StudioState, u: UnmatchedFile): StudioState {
+  return { ...state, unmatched: [...state.unmatched.filter((x) => x.key !== u.key), u] };
 }

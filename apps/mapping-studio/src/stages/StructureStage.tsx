@@ -434,8 +434,8 @@ export function StructureStage() {
           </div>
         )}
         <div className={s.row}>
-          <Button appearance="primary" onClick={() => setStage('sources')} data-testid="structure-next">
-            Next: sources
+          <Button appearance="primary" onClick={() => setStage('map')} data-testid="structure-next">
+            Next: map
           </Button>
         </div>
       </div>

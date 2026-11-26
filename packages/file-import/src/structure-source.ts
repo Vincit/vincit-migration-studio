@@ -4,6 +4,9 @@ import type { FieldDictionary } from './dictionary.js';
 
 /** The source the structure-built datasets live in. One id, so building again replaces them. */
 export const STRUCTURE_SOURCE_ID = 'src-source-structure';
+/** Ids of datasets built from structure start with this. */
+export const STRUCTURE_DATASET_PREFIX = 'ds-struct-';
+export const isStructureDataset = (id: string): boolean => id.startsWith(STRUCTURE_DATASET_PREFIX);
 
 /**
  * Source datasets built from a structure alone: one per table, fields in position order, no rows. Mapping needs
@@ -30,7 +33,7 @@ export function sourceFromDictionary(dictionary: FieldDictionary, tables?: reado
       .map(({ e }) => e);
     const name = entries[0]!.table;
     const base = slug(name);
-    const dsId = `ds-struct-${base}`;
+    const dsId = `${STRUCTURE_DATASET_PREFIX}${base}`;
     // Field ids follow the field name, not its position, so a changed structure keeps the ids mappings point at.
     const used = new Set<string>();
     const fieldId = (name: string): string => {

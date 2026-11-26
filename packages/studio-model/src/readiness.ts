@@ -1,3 +1,4 @@
+import { isStructureDataset } from '@mms/file-import';
 import { computeCompleteness, type Diagnostic } from '@mms/mapping-core';
 import type { StudioState } from './state.js';
 import { structureStatus } from './structure.js';
@@ -48,7 +49,7 @@ export function stageStatuses(
   const sources: StageStatus =
     datasets.length === 0
       ? { state: 'notStarted', summary: 'No files yet' }
-      : missing === datasets.length && mapped === 0
+      : missing === datasets.length && mapped === 0 && datasets.every((d) => isStructureDataset(d.id))
         ? { state: 'notStarted', summary: 'Waiting for the mapping' }
         : missing > 0
         ? { state: 'attention', summary: `${plural(datasets.length, 'dataset')}, data not loaded` }

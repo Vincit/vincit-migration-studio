@@ -1,22 +1,7 @@
 import { Button, Select, Text, makeStyles, tokens } from '@fluentui/react-components';
-import type { ImportedSource } from '@mms/file-import';
-import { alignToDataset, incomingTable } from '@mms/studio-model';
+import { alignAttached, incomingTable } from '@mms/studio-model';
 import type { SourceDataset } from '@mms/mapping-core';
 import { useStudio } from '../context';
-
-/** A file attached to a table, kept so the report can be shown and a column fixed by hand. */
-export interface Attachment {
-  imported: ImportedSource;
-  incomingId: string;
-  overrides: Record<string, string>;
-}
-/** A dataset of a file that matched no table. */
-export interface Unmatched {
-  key: string;
-  imported: ImportedSource;
-  incomingId: string;
-  name: string;
-}
 
 const useStyles = makeStyles({
   card: {
@@ -32,16 +17,10 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
 });
 
-export function SourceFilesPanel(props: {
-  tables: readonly SourceDataset[];
-  attachments: Record<string, Attachment>;
-  unmatched: readonly Unmatched[];
-  onFix: (datasetId: string, columnId: string, fieldId: string) => void;
-  onAssign: (u: Unmatched, datasetId: string) => void;
-  onAddAsTable: (u: Unmatched) => void;
-}) {
+export function SourceFilesPanel(props: { tables: readonly SourceDataset[] }) {
   const s = useStyles();
-  const { state } = useStudio();
+  const { state, send } = useStudio();
+  const { attached, unmatched } = state;
   return (
     <div className={s.card} data-testid="files-table">
       <Text weight="semibold">Files for the mapped tables</Text>
@@ -51,9 +30,10 @@ export function SourceFilesPanel(props: {
       </Text>
       {props.tables.map((t) => {
         const rows = state.data[t.id]?.rows.length;
-        const att = props.attachments[t.id];
+        const att = attached[t.id];
         const table = att ? incomingTable(att.imported, att.incomingId) : undefined;
-        const res = att && table ? alignToDataset(t, table, att.overrides) : undefined;
+        const res = att ? alignAttached(t, att) : undefined;
+        const notes = (att?.imported.diagnostics ?? []).filter((d) => d.severity !== 'info');
         const label = (f: { displayName: string; technicalName?: string | undefined }) => f.technicalName || f.displayName;
         return (
           <div key={t.id} data-testid={`files-row-${t.name}`}>
@@ -65,11 +45,14 @@ export function SourceFilesPanel(props: {
               <div data-testid={`files-report-${t.name}`} className={s.muted}>
                 Matched {res.report.matched.length} of {t.fields.length} fields.
                 {res.report.missing.length > 0 && <div>Missing in the file: {res.report.missing.join(', ')}</div>}
-                {res.report.extra.length > 0 && (
+                {notes.map((d, i) => (
+                  <div key={i}>{d.message}</div>
+                ))}
+                {res.report.extraColumns.length > 0 && (
                   <div>
                     Extra in the file (ignored unless you pick a field):
-                    {table.fields
-                      .filter((c) => res.report.extra.includes(c.displayName))
+                    {res.report.extraColumns
+                      .map((c) => ({ id: c.id, displayName: c.name }))
                       .map((c, n) => (
                         <span key={c.id} className={s.row}>
                           {c.displayName}
@@ -78,7 +61,7 @@ export function SourceFilesPanel(props: {
                             aria-label={`Field for ${c.displayName}`}
                             data-testid={`extra-${t.name}-${n}`}
                             value=""
-                            onChange={(_, d) => d.value && props.onFix(t.id, c.id, d.value)}
+                            onChange={(_, d) => d.value && send({ type: 'columnFixed', datasetId: t.id, columnId: c.id, fieldId: d.value })}
                           >
                             <option value="">Ignore</option>
                             {t.fields
@@ -98,18 +81,21 @@ export function SourceFilesPanel(props: {
           </div>
         );
       })}
-      {props.unmatched.length > 0 && (
+      {unmatched.length > 0 && (
         <div data-testid="files-unmatched">
           <Text weight="semibold">Files that match no table</Text>
-          {props.unmatched.map((u, n) => (
+          {unmatched.map((u, n) => (
             <div key={u.key} className={s.row}>
-              <span>{u.name}</span>
+              <span>
+                {u.name}
+                <span className={s.muted}> — {u.reason}</span>
+              </span>
               <Select
                 size="small"
                 aria-label={`Table for ${u.name}`}
                 data-testid={`assign-${n}`}
                 value=""
-                onChange={(_, d) => d.value && props.onAssign(u, d.value)}
+                onChange={(_, d) => d.value && send({ type: 'fileAssigned', key: u.key, datasetId: d.value })}
               >
                 <option value="">Assign to a table…</option>
                 {props.tables.map((t) => (
@@ -118,7 +104,7 @@ export function SourceFilesPanel(props: {
                   </option>
                 ))}
               </Select>
-              <Button size="small" onClick={() => props.onAddAsTable(u)}>
+              <Button size="small" onClick={() => send({ type: 'unmatchedAdded', key: u.key })}>
                 Add as its own table
               </Button>
             </div>

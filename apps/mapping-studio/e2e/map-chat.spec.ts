@@ -129,4 +129,33 @@ test.describe('Map chat (M34)', () => {
     await expect(preview).toContainText('REGIO');
     await expect(preview).not.toContainText('"rows"');
   });
+
+  test('the conversation stays after leaving the Map and after a reload; Undo puts the mapping back (M35)', async ({ page }) => {
+    await fakeBridge(page, {
+      reply: 'Region comes from REGIO.',
+      changes: [{ sheet: 'Profit Center', field: 'Region', action: 'setDirect', source: { table: 'CEPC', field: 'REGIO' }, why: 'Same meaning.' }],
+    });
+    await onMap(page);
+    await page.getByTestId('row-Profit Center-Region').click();
+    await page.keyboard.press('Escape');
+    await openChat(page);
+    await page.getByTestId('chat-input').fill('Where does Region come from?');
+    await page.getByTestId('chat-send').click();
+    await expect(page.getByTestId('chat-message-1')).toContainText('REGIO');
+    await page.getByTestId('chat-apply-0').click();
+    await expect(page.getByTestId('status-Profit Center-Region')).toContainText('Needs review');
+    // Leaving the Map and coming back keeps the conversation.
+    await goToStage(page, 'structure');
+    await goToStage(page, 'map');
+    await openChat(page);
+    await expect(page.getByTestId('chat-message-0')).toContainText('Where does Region come from?');
+    await expect(page.getByTestId('chat-card-0')).toContainText('Applied');
+    // Undo restores the state before the card.
+    await page.getByTestId('chat-undo-0').click();
+    await expect(page.getByTestId('chat-card-0')).toContainText('Undone');
+    await expect(page.getByTestId('status-Profit Center-Region')).not.toContainText('Needs review');
+    // Clear removes the conversation, not the mappings.
+    await page.getByTestId('chat-clear').click();
+    await expect(page.getByTestId('chat-message-0')).toHaveCount(0);
+  });
 });

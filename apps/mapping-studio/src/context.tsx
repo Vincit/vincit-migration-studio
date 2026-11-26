@@ -244,6 +244,7 @@ export function StudioProvider({
     dictionary: state.dictionary,
     tablePlan: state.tablePlan,
     proposal: state.proposal,
+    chat: state.chat,
   });
   useEffect(() => {
     latest.current = {
@@ -252,6 +253,7 @@ export function StudioProvider({
       dictionary: state.dictionary,
       tablePlan: state.tablePlan,
       proposal: state.proposal,
+      chat: state.chat,
     };
   });
   // Back to the customer saves a change that the delay has not saved yet, and waits for it.
@@ -267,6 +269,7 @@ export function StudioProvider({
           dictionary: l.dictionary,
           tablePlan: l.tablePlan,
           proposal: l.proposal,
+          chat: l.chat,
           savedAt: nowIso(),
         }),
       );
@@ -288,6 +291,7 @@ export function StudioProvider({
         dictionary: state.dictionary,
         tablePlan: state.tablePlan,
         proposal: state.proposal,
+        chat: state.chat,
         savedAt: at,
       });
       if (persist) {
@@ -320,7 +324,7 @@ export function StudioProvider({
     }, 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal, state.chat]);
 
   const newProject = useCallback(() => {
     clearStored();
@@ -357,6 +361,7 @@ export function StudioProvider({
       dictionary: state.dictionary,
       tablePlan: state.tablePlan,
       proposal: state.proposal,
+      chat: state.chat,
       savedAt: nowIso(),
     });
     downloadFile(
@@ -364,7 +369,7 @@ export function StudioProvider({
       text,
       MIME['json']!,
     );
-  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal]);
+  }, [state.project, state.snapshots, state.dictionary, state.tablePlan, state.proposal, state.chat]);
 
   const openProjectFile = useCallback(async (file: File): Promise<string | undefined> => {
     const r = decodeWorkspace(await file.text());

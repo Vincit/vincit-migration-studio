@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { SnapshotRecord } from './snapshots.js';
 import { TablePlanSchema, type TablePlan } from './table-plan.js';
 import { ProposalSchema, type Proposal } from './proposal.js';
+import { ChatHistorySchema, type ChatEntry } from './chat-history.js';
 
 /** Everything that is saved: the draft, its snapshots and the field dictionary. Row data is never saved. */
 export interface Workspace {
@@ -22,6 +23,8 @@ export interface Workspace {
   /** Optional: projects saved before the Tables step load without it. */
   tablePlan?: TablePlan | undefined;
   proposal?: Proposal | undefined;
+  /** The Map chat: text, names and ids only. Older projects load without it. */
+  chat?: ChatEntry[] | undefined;
   savedAt: string;
 }
 
@@ -87,6 +90,7 @@ export function encodeWorkspace(ws: Workspace): string {
           : {}),
         ...(ws.tablePlan ? { tablePlan: TablePlanSchema.parse(ws.tablePlan) } : {}),
         ...(ws.proposal ? { proposal: ProposalSchema.parse(ws.proposal) } : {}),
+        ...(ws.chat && ws.chat.length > 0 ? { chat: ChatHistorySchema.parse(ws.chat) } : {}),
       },
       null,
       2,
@@ -168,6 +172,12 @@ export function decodeWorkspace(text: string): Result<Workspace> {
       return fail('WORKSPACE_PROPOSAL_INVALID', 'The proposed mapping in the project file is not valid.');
     proposal = pr.data;
   }
+  let chat: ChatEntry[] | undefined;
+  if (env['chat'] !== undefined) {
+    const ch = ChatHistorySchema.safeParse(env['chat']);
+    if (!ch.success) return fail('WORKSPACE_CHAT_INVALID', 'The chat history in the project file is not valid.');
+    chat = ch.data;
+  }
   const savedAt = IsoDateTimeSchema.safeParse(env['savedAt']);
   return {
     ok: true,
@@ -177,6 +187,7 @@ export function decodeWorkspace(text: string): Result<Workspace> {
       dictionary,
       ...(tablePlan ? { tablePlan } : {}),
       ...(proposal ? { proposal } : {}),
+      ...(chat ? { chat } : {}),
       savedAt: savedAt.success ? savedAt.data : project.value.updatedAt,
     },
   };

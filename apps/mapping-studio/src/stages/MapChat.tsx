@@ -10,13 +10,14 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import {
-  applyCard,
   buildMapAssistRequest,
   mapAssistBlock,
   parseChanges,
   validateChanges,
   type ChangeCard,
+  type ChatEntry,
   type ChatScope,
+  undoKey,
 } from '@mms/studio-model';
 import { useEffect, useRef, useState } from 'react';
 import { useStudio } from '../context';
@@ -61,15 +62,6 @@ const useStyles = makeStyles({
   pre: { whiteSpace: 'pre-wrap', fontSize: tokens.fontSizeBase200, maxHeight: '200px', overflow: 'auto', margin: 0 },
 });
 
-type CardState = 'pending' | 'applied' | 'skipped' | 'failed';
-interface Message {
-  role: 'user' | 'assistant';
-  text: string;
-  cards?: { card: ChangeCard; state: CardState; reason?: string }[];
-  dropped?: string[];
-  note?: string;
-}
-
 const describe = (c: ChangeCard): string =>
   c.action === 'remove'
     ? `Remove the mapping of ${c.field}`
@@ -86,7 +78,8 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
   const { state, send } = useStudio();
   const [online, setOnline] = useState<boolean | undefined>();
   const [text, setText] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
+  // The conversation lives in the project, so it stays when the user leaves the Map and is saved with the project.
+  const messages = state.chat;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [preview, setPreview] = useState<string | undefined>();
@@ -108,7 +101,7 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
   }, []);
   const block = props.scope ? mapAssistBlock(state, props.scope) : 'Nothing is selected.';
 
-  const history = messages.map((m) => ({ role: m.role, text: m.text }));
+  const history = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
   const request = () =>
     props.scope && text.trim() !== ''
       ? buildMapAssistRequest(state, {
@@ -152,17 +145,21 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
       const checked = validateChanges(stateRef.current, props.scope, question, parsed.changes);
       const cards = checked.cards;
       const dropped = [...parsed.dropped, ...checked.dropped];
-      setMessages((cur) => [
-        ...cur,
-        { role: 'user', text: question },
-        {
-          role: 'assistant',
-          text: reply || 'No answer text.',
-          cards: cards.map((card) => ({ card, state: 'pending' as const })),
-          dropped,
-          ...(r.status === 'needs-review' ? { note: 'The answer did not pass every automatic check. Read it carefully.' } : {}),
-        },
-      ]);
+      const at = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const assistant: ChatEntry = {
+        id: `${id}-a`,
+        role: 'assistant',
+        text: reply || 'No answer text.',
+        at,
+        ...(cards.length > 0 ? { cards: cards.map((card) => ({ card, state: 'pending' as const })) } : {}),
+        ...(dropped.length > 0 ? { dropped } : {}),
+        ...(r.status === 'needs-review' ? { note: 'The answer did not pass every automatic check. Read it carefully.' } : {}),
+      };
+      send({
+        type: 'chatAppended',
+        entries: [{ id: `${id}-q`, role: 'user', text: question, at, scope: props.scopeLabel }, assistant],
+      });
       setText('');
     } catch (e) {
       // The typed text stays so nothing is lost.
@@ -172,32 +169,10 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
     }
   };
 
-  const mark = (mi: number, ci: number, to: CardState, reason?: string) =>
-    setMessages((cur) =>
-      cur.map((m, i) =>
-        i !== mi || !m.cards
-          ? m
-          : { ...m, cards: m.cards.map((c, k) => (k === ci ? { ...c, state: to, ...(reason ? { reason } : {}) } : c)) },
-      ),
-    );
-
-  // Each card is checked again against the project as it is now; only cards that really changed it are "Applied".
-  const applyMany = (mi: number, only?: number) => {
-    const cards = messages[mi]?.cards ?? [];
-    const at = new Date().toISOString();
-    let project = stateRef.current.project;
-    const results: { ci: number; ok: boolean; reason?: string }[] = [];
-    cards.forEach((c, ci) => {
-      if (c.state !== 'pending' || (only !== undefined && only !== ci)) return;
-      const r = applyCard(project, c.card, at);
-      project = r.project;
-      results.push({ ci, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
-    });
-    if (results.some((r) => r.ok)) send({ type: 'projectEdited', project });
-    for (const r of results) mark(mi, r.ci, r.ok ? 'applied' : 'failed', r.reason);
-  };
-  const apply = (mi: number, ci: number) => applyMany(mi, ci);
-  const applyAll = (mi: number) => applyMany(mi);
+  const apply = (entry: ChatEntry, cardId: string) => send({ type: 'chatApplied', entryId: entry.id, cardIds: [cardId] });
+  const applyAll = (entry: ChatEntry) =>
+    send({ type: 'chatApplied', entryId: entry.id, cardIds: (entry.cards ?? []).filter((c) => c.state === 'pending').map((c) => c.card.id) });
+  const canUndo = (entry: ChatEntry, cardId: string) => state.chatUndo[undoKey(entry.id, cardId)] !== undefined;
 
   return (
     <details className={s.panel} data-testid="chat-panel" onToggle={(e) => e.currentTarget.open && checkBridge()}>
@@ -230,7 +205,8 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
         )}
         <div className={s.log}>
           {messages.map((m, mi) => (
-            <div key={mi} className={m.role === 'user' ? s.user : s.bot} data-testid={`chat-message-${mi}`}>
+            <div key={m.id} className={m.role === 'user' ? s.user : s.bot} data-testid={`chat-message-${mi}`}>
+              {m.role === 'user' && m.scope && <Text block size={200} className={s.muted}>{m.scope}</Text>}
               <Text block>{m.text}</Text>
               {m.note && <Text className={s.muted}>{m.note}</Text>}
               {m.cards?.map((c, ci) => (
@@ -240,25 +216,30 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
                   {c.card.replacesApproved && <Badge color="warning">Replaces an approved mapping</Badge>}
                   {c.state === 'pending' ? (
                     <>
-                      <Button size="small" appearance="primary" data-testid={`chat-apply-${ci}`} onClick={() => apply(mi, ci)}>
+                      <Button size="small" appearance="primary" data-testid={`chat-apply-${ci}`} onClick={() => apply(m, c.card.id)}>
                         Apply
                       </Button>
-                      <Button size="small" data-testid={`chat-skip-${ci}`} onClick={() => mark(mi, ci, 'skipped')}>
+                      <Button size="small" data-testid={`chat-skip-${ci}`} onClick={() => send({ type: 'chatCardSkipped', entryId: m.id, cardId: c.card.id })}>
                         Skip
                       </Button>
                     </>
                   ) : (
                     <>
                       <Badge color={c.state === 'applied' ? 'success' : c.state === 'failed' ? 'danger' : 'informative'}>
-                        {c.state === 'applied' ? 'Applied' : c.state === 'failed' ? 'Not applied' : 'Skipped'}
+                        {c.state === 'applied' ? 'Applied' : c.state === 'failed' ? 'Not applied' : c.state === 'undone' ? 'Undone' : 'Skipped'}
                       </Badge>
                       {c.reason && <Text className={s.muted}>{c.reason}</Text>}
+                      {c.state === 'applied' && canUndo(m, c.card.id) && (
+                        <Button size="small" data-testid={`chat-undo-${ci}`} onClick={() => send({ type: 'chatUndone', entryId: m.id, cardId: c.card.id })}>
+                          Undo
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>
               ))}
               {(m.cards ?? []).filter((c) => c.state === 'pending').length > 1 && (
-                <Button size="small" data-testid="chat-apply-all" onClick={() => applyAll(mi)}>
+                <Button size="small" data-testid="chat-apply-all" onClick={() => applyAll(m)}>
                   Apply all
                 </Button>
               )}
@@ -294,7 +275,12 @@ export function MapChat(props: { scope: ChatScope | undefined; scopeLabel: strin
               Use the whole structure
             </Button>
           )}
-          <Text className={s.muted}>Only structure and your text are sent, never rows.</Text>
+          {messages.length > 0 && (
+            <Button size="small" appearance="subtle" onClick={() => send({ type: 'chatCleared' })} data-testid="chat-clear">
+              Clear chat
+            </Button>
+          )}
+          <Text className={s.muted}>Only structure and your text are sent, never rows. The chat is saved with the project.</Text>
         </div>
         {preview !== undefined && (
           <pre className={s.pre} data-testid="chat-preview">

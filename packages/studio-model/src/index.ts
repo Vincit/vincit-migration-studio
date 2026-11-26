@@ -23,4 +23,5 @@ export * from './generate.js';
 export * from './candidates.js';
 export * from './attach.js';
 export * from './map-chat.js';
+export * from './chat-history.js';
 export * from './column-templates.js';

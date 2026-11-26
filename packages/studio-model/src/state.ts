@@ -23,6 +23,8 @@ import { applyCorrections, editSuggestion, rebuildTablePlan, targetFieldKeys } f
 import { mergeProposal } from './fill.js';
 import { applyGapAnswers, generationBlock } from './generate.js';
 import { structureStatus } from './structure.js';
+import { capChat, setCard, undoKey, type ChatEntry, type ChatUndo } from './chat-history.js';
+import { applyCard } from './map-chat.js';
 import { alignAttached, matchTables, type AttachedFile, type UnmatchedFile } from './attach.js';
 import {
   markSnapshot,
@@ -52,6 +54,10 @@ export interface StudioState {
   tablePlan: TablePlan | undefined;
   /** Proposed mapping (step 4 Map). Advice only until applied. Saved with the project. */
   proposal: Proposal | undefined;
+  /** The Map chat, saved with the project. */
+  chat: ChatEntry[];
+  /** What applied chat cards replaced, so they can be undone in this session. Never saved. */
+  chatUndo: Record<string, ChatUndo>;
   /** Files attached to tables, by dataset id, with their manual column fixes. Not saved (rows are not saved). */
   attached: Readonly<Record<string, AttachedFile>>;
   /** Files, or sheets of files, that went to no table, with the reason. */
@@ -142,6 +148,11 @@ export type StudioAction =
   | { type: 'unmatchedAdded'; key: string; at: string }
   | { type: 'projectReset'; id: string; name: string; businessEntity: string; at: string }
   | { type: 'projectEdited'; project: Project }
+  | { type: 'chatAppended'; entries: ChatEntry[] }
+  | { type: 'chatApplied'; entryId: string; cardIds: string[]; at: string }
+  | { type: 'chatCardSkipped'; entryId: string; cardId: string }
+  | { type: 'chatUndone'; entryId: string; cardId: string; at: string }
+  | { type: 'chatCleared' }
   | { type: 'runFinished'; run: TestRunResult };
 
 export function createStudioState(args: {
@@ -178,6 +189,8 @@ export function createStudioState(args: {
     snapshots: [],
     tablePlan: undefined,
     proposal: undefined,
+    chat: [],
+    chatUndo: {},
     lastRun: undefined,
     attached: {},
     unmatched: [],
@@ -621,6 +634,7 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
         dictionary: action.workspace.dictionary,
         tablePlan: action.workspace.tablePlan,
         proposal: action.workspace.proposal,
+        chat: action.workspace.chat ?? [],
       };
 
     case 'filesAttached': {
@@ -741,6 +755,53 @@ export function reduce(state: StudioState, action: StudioAction): StudioState {
           at: action.at,
         }),
       };
+
+    case 'chatAppended':
+      return { ...state, chat: capChat([...state.chat, ...action.entries]) };
+
+    case 'chatCardSkipped': {
+      const card = state.chat.find((e) => e.id === action.entryId)?.cards?.find((c) => c.card.id === action.cardId);
+      return card?.state === 'pending' ? { ...state, chat: setCard(state.chat, action.entryId, action.cardId, 'skipped') } : state;
+    }
+
+    case 'chatApplied': {
+      // Each card is checked again against the project as it is now; only cards that really changed it are "applied".
+      const entry = state.chat.find((e) => e.id === action.entryId);
+      if (!entry?.cards) return state;
+      let project = state.project;
+      let chat = state.chat;
+      const chatUndo = { ...state.chatUndo };
+      const find = (p: Project, c: { structureId: string; fieldId: string }) =>
+        p.mappingDefinition.mappings.find((m) => m.targetStructureId === c.structureId && m.targetFieldId === c.fieldId);
+      for (const c of entry.cards) {
+        if (c.state !== 'pending' || !action.cardIds.includes(c.card.id)) continue;
+        const before = find(project, c.card);
+        const r = applyCard(project, c.card, action.at);
+        project = r.project;
+        chat = setCard(chat, action.entryId, c.card.id, r.ok ? 'applied' : 'failed', r.reason);
+        if (r.ok) chatUndo[undoKey(action.entryId, c.card.id)] = { before, after: find(project, c.card) };
+      }
+      const next = { ...state, chat, chatUndo };
+      return project === state.project ? next : withProject(next, project);
+    }
+
+    case 'chatUndone': {
+      const key = undoKey(action.entryId, action.cardId);
+      const undo = state.chatUndo[key];
+      const card = state.chat.find((e) => e.id === action.entryId)?.cards?.find((c) => c.card.id === action.cardId);
+      if (!undo || card?.state !== 'applied') return state;
+      const c = card.card;
+      const now = state.project.mappingDefinition.mappings.find((m) => m.targetStructureId === c.structureId && m.targetFieldId === c.fieldId);
+      if (JSON.stringify(now) !== JSON.stringify(undo.after))
+        return { ...state, chat: setCard(state.chat, action.entryId, c.id, 'applied', 'The mapping changed since, so it was not undone.') };
+      const project = undo.before ? upsertMapping(state.project, undo.before, action.at) : removeMapping(state.project, c.structureId, c.fieldId, action.at);
+      const rest = { ...state.chatUndo };
+      delete rest[key];
+      return withProject({ ...state, chat: setCard(state.chat, action.entryId, c.id, 'undone'), chatUndo: rest }, project);
+    }
+
+    case 'chatCleared':
+      return { ...state, chat: [], chatUndo: {} };
 
     case 'projectEdited':
       // The result of a pure edit (for example from the Visual Mapper). It must already be a consistent project.
